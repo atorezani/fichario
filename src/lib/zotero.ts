@@ -27,6 +27,8 @@ export interface ZoteroItem {
   tags: string[];
   collections: string[];
   pdfPath?: string;
+  /** números dos anexos ("#item_123" → "123"), para achar files/123/*.pdf */
+  attachmentIds: string[];
 }
 
 const kids = (el: Element, ns: string, local: string) =>
@@ -36,14 +38,22 @@ const txt = (el: Element | undefined, ns: string, local: string) => (el ? kid(el
 const about = (el: Element) => el.getAttributeNS(NS.rdf, 'about') || '';
 const resource = (el: Element | undefined) => el?.getAttributeNS(NS.rdf, 'resource') || '';
 
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
 export function parseZoteroRdf(xml: string): ZoteroItem[] {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Arquivo RDF inválido.');
   const rootEl = doc.documentElement;
   const byAbout = new Map<string, Element>();
-  for (const el of Array.from(rootEl.children)) {
+  for (const el of Array.from(rootEl.getElementsByTagName('*'))) {
     const a = about(el);
-    if (a) byAbout.set(a, el);
+    if (a && !byAbout.has(a)) byAbout.set(a, el);
   }
 
   // coleções → itens
@@ -97,14 +107,17 @@ export function parseZoteroRdf(xml: string): ZoteroItem[] {
     }
 
     let pdfPath: string | undefined;
+    const attachmentIds: string[] = [];
     for (const l of kids(el, NS.link, 'link')) {
-      const att = byAbout.get(resource(l));
-      if (!att) continue;
+      const ref = resource(l);
+      const num = ref.match(/item_(\d+)/)?.[1];
+      if (num) attachmentIds.push(num);
+      const att = byAbout.get(ref);
+      if (!att || pdfPath) continue;
       const type = txt(att, NS.link, 'type');
       const res = resource(kid(att, NS.rdf, 'resource'));
       if (res && (type === 'application/pdf' || res.toLowerCase().endsWith('.pdf'))) {
-        pdfPath = decodeURIComponent(res);
-        break;
+        pdfPath = safeDecode(res.replace(/^file:\/\//, ''));
       }
     }
 
@@ -124,16 +137,47 @@ export function parseZoteroRdf(xml: string): ZoteroItem[] {
       tags,
       collections: collectionsOf.get(ref) || [],
       pdfPath,
+      attachmentIds,
     });
   }
   return items;
 }
 
 /** De onde vêm o RDF e os PDFs: uma pasta aberta pelo seletor ou uma lista de arquivos. */
+export interface PdfEntry {
+  /** caminho relativo à pasta do .rdf, ex.: files/123/Artigo.pdf */
+  path: string;
+  get(): Promise<File>;
+}
+
 export interface ZoteroSource {
   xml: string;
   rdfName: string;
-  getFile(path: string): Promise<File>;
+  /** todos os PDFs disponíveis (pasta do .rdf e subpastas, ou arquivos escolhidos) */
+  pdfs(): Promise<PdfEntry[]>;
+}
+
+const nfc = (s: string) => s.normalize('NFC');
+const baseName = (p: string) => p.split('/').pop() || '';
+
+/** Liga o item ao PDF: caminho exato → nome do arquivo → pasta files/<n° do anexo>/. */
+export function resolvePdf(item: ZoteroItem, pdfs: PdfEntry[]): PdfEntry | undefined {
+  if (item.pdfPath) {
+    const want = nfc(item.pdfPath.replace(/^\.?\//, ''));
+    const exact = pdfs.find((p) => nfc(p.path) === want || nfc(p.path).endsWith('/' + want));
+    if (exact) return exact;
+    const name = nfc(baseName(want));
+    const sameName = pdfs.filter((p) => nfc(baseName(p.path)) === name);
+    if (sameName.length === 1) return sameName[0];
+    const dirNum = want.match(/files\/(\d+)\//)?.[1];
+    const inDir = sameName.find((p) => dirNum && p.path.includes(`files/${dirNum}/`));
+    if (inDir) return inDir;
+  }
+  for (const id of item.attachmentIds) {
+    const inDir = pdfs.find((p) => p.path.includes(`files/${id}/`));
+    if (inDir) return inDir;
+  }
+  return undefined;
 }
 
 async function findRdfIn(dir: FileSystemDirectoryHandle, depth: number): Promise<{ file: File; dir: FileSystemDirectoryHandle } | null> {
@@ -155,14 +199,26 @@ async function findRdfIn(dir: FileSystemDirectoryHandle, depth: number): Promise
 export async function sourceFromDirectory(dir: FileSystemDirectoryHandle): Promise<ZoteroSource | null> {
   const found = await findRdfIn(dir, 0);
   if (!found) return null;
+  let cache: PdfEntry[] | null = null;
+  const walk = async (dir: FileSystemDirectoryHandle, prefix: string, out: PdfEntry[], depth: number) => {
+    for await (const [name, h] of dir.entries()) {
+      if (h.kind === 'file' && name.toLowerCase().endsWith('.pdf')) {
+        const fh = h as FileSystemFileHandle;
+        out.push({ path: prefix + name, get: () => fh.getFile() });
+      } else if (h.kind === 'directory' && depth < 4 && !name.startsWith('.')) {
+        await walk(h as FileSystemDirectoryHandle, `${prefix}${name}/`, out, depth + 1);
+      }
+    }
+  };
   return {
     xml: await found.file.text(),
     rdfName: found.file.name,
-    getFile: async (path) => {
-      const parts = path.split('/').filter(Boolean);
-      let cur = found.dir;
-      for (const p of parts.slice(0, -1)) cur = await cur.getDirectoryHandle(p);
-      return await (await cur.getFileHandle(parts[parts.length - 1])).getFile();
+    pdfs: async () => {
+      if (!cache) {
+        cache = [];
+        await walk(found.dir, '', cache, 0);
+      }
+      return cache;
     },
   };
 }
@@ -173,15 +229,11 @@ export async function sourceFromFiles(files: File[]): Promise<ZoteroSource | nul
   const rdf = files.find((f) => f.name.toLowerCase().endsWith('.rdf'));
   if (!rdf) return null;
   const base = rel(rdf).split('/').slice(0, -1).join('/');
-  const byPath = new Map(files.map((f) => [rel(f), f]));
-  const byName = new Map(files.map((f) => [f.name, f]));
-  return {
-    xml: await rdf.text(),
-    rdfName: rdf.name,
-    getFile: async (path) => {
-      const f = byPath.get(base ? `${base}/${path}` : path) ?? byName.get(path.split('/').pop() || '');
-      if (!f) throw new Error('PDF não encontrado: ' + path);
-      return f;
-    },
-  };
+  const entries: PdfEntry[] = files
+    .filter((f) => f.name.toLowerCase().endsWith('.pdf'))
+    .map((f) => {
+      const r = rel(f);
+      return { path: base && r.startsWith(base + '/') ? r.slice(base.length + 1) : r, get: async () => f };
+    });
+  return { xml: await rdf.text(), rdfName: rdf.name, pdfs: async () => entries };
 }

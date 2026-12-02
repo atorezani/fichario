@@ -4,7 +4,7 @@ import { Modal } from './ui';
 import { GROUP_COLORS, type Article, type Library } from '../lib/types';
 import { downloadText, libraryName, pickLibraryFolder, savePdf } from '../lib/storage';
 import { bibtex } from '../lib/citation';
-import { parseZoteroRdf, sourceFromDirectory, sourceFromFiles, type ZoteroItem, type ZoteroSource } from '../lib/zotero';
+import { parseZoteroRdf, resolvePdf, sourceFromDirectory, sourceFromFiles, type PdfEntry, type ZoteroItem, type ZoteroSource } from '../lib/zotero';
 import { nowIso, today, uid } from '../lib/util';
 import { newArticle, useStore } from '../store';
 
@@ -91,6 +91,8 @@ export default function SettingsView() {
 function ZoteroImport({ onClose }: { onClose: () => void }) {
   const { lib, update } = useStore();
   const [source, setSource] = useState<ZoteroSource | null>(null);
+  const [pdfCount, setPdfCount] = useState(0);
+  const [matches, setMatches] = useState<Map<string, PdfEntry>>(new Map());
   const [extraProject, setExtraProject] = useState('');
   const [items, setItems] = useState<ZoteroItem[] | null>(null);
   const [error, setError] = useState('');
@@ -102,6 +104,8 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
   const existingDois = new Set(lib.articles.map((a) => a.doi.toLowerCase()).filter(Boolean));
   const existingTitles = new Set(lib.articles.map((a) => a.title.toLowerCase().trim()));
   const isDup = (it: ZoteroItem) => (it.doi && existingDois.has(it.doi)) || existingTitles.has(it.title.toLowerCase().trim());
+  const existingOf = (it: ZoteroItem) =>
+    lib.articles.find((a) => (it.doi && a.doi.toLowerCase() === it.doi) || a.title.toLowerCase().trim() === it.title.toLowerCase().trim());
 
   const load = async (src: ZoteroSource | null, from: string) => {
     if (!src) {
@@ -115,6 +119,14 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
     try {
       const parsed = parseZoteroRdf(src.xml).filter((i) => i.title.trim());
       if (!parsed.length) return setError(`O arquivo “${src.rdfName}” foi lido, mas não tem itens. A coleção exportada estava vazia?`);
+      const pdfs = await src.pdfs();
+      const m = new Map<string, PdfEntry>();
+      for (const it of parsed) {
+        const hit = resolvePdf(it, pdfs);
+        if (hit) m.set(it.ref, hit);
+      }
+      setPdfCount(pdfs.length);
+      setMatches(m);
       setSource(src);
       setItems(parsed);
     } catch (e) {
@@ -179,25 +191,51 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         ],
         themeIds: tagsAsThemes ? it.tags.map((t) => ensure(themes, t)) : [],
       });
-      if (it.pdfPath) {
+      const hit = matches.get(it.ref);
+      if (hit) {
         try {
-          const f = await source.getFile(it.pdfPath);
-          await savePdf(`${a.id}.pdf`, f);
+          await savePdf(`${a.id}.pdf`, await hit.get());
           a.pdfFile = `${a.id}.pdf`;
           pdfs++;
         } catch {
           missing++;
         }
-      }
+      } else if (it.pdfPath) missing++;
       newArticles.push(a);
     }
-    update((l: Library) => ({ ...l, projects, themes, articles: [...newArticles, ...l.articles] }));
+    // artigos que já estavam na biblioteca sem PDF recebem o PDF agora
+    const attached = new Map<string, string>();
+    const toAttach = items.filter((it) => isDup(it) && matches.has(it.ref));
+    for (let i = 0; i < toAttach.length; i++) {
+      const it = toAttach[i];
+      const ex = existingOf(it);
+      if (!ex || ex.pdfFile || attached.has(ex.id)) continue;
+      setProgress(`Anexando PDFs aos artigos já existentes (${i + 1} de ${toAttach.length})…`);
+      try {
+        await savePdf(`${ex.id}.pdf`, await matches.get(it.ref)!.get());
+        attached.set(ex.id, `${ex.id}.pdf`);
+      } catch (e) {
+        console.error('anexar', it.title, e);
+        missing++;
+      }
+    }
+    update((l: Library) => ({
+      ...l,
+      projects,
+      themes,
+      articles: [...newArticles, ...l.articles.map((a) => (attached.has(a.id) ? { ...a, pdfFile: attached.get(a.id), numPages: undefined, lastPage: 1, maxPage: 0 } : a))],
+    }));
     setProgress('');
-    setDone(`${newArticles.length} artigos importados, ${pdfs} com PDF.${missing ? ` ${missing} PDFs não foram encontrados na pasta.` : ''}`);
+    const parts = [`${newArticles.length} artigos novos importados (${pdfs} com PDF).`];
+    if (attached.size) parts.push(`${attached.size} artigos que já estavam na biblioteca receberam o PDF.`);
+    if (missing) parts.push(`${missing} PDFs citados no .rdf não foram encontrados na pasta.`);
+    setDone(parts.join(' '));
   };
 
   const dups = items?.filter(isDup).length ?? 0;
   const withPdf = items?.filter((i) => i.pdfPath).length ?? 0;
+  const matched = matches.size;
+  const toFill = items?.filter((it) => isDup(it) && matches.has(it.ref) && !existingOf(it)?.pdfFile).length ?? 0;
   const cols = new Set(items?.flatMap((i) => i.collections));
   const tags = new Set(items?.flatMap((i) => i.tags));
 
@@ -253,8 +291,17 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
               <b>{items.length}</b> itens encontrados
             </li>
             <li>
-              <b>{withPdf}</b> com PDF
+              <b>{matched}</b> com PDF encontrado na pasta
+              <span className="muted small">
+                {' '}
+                ({withPdf} PDFs citados no .rdf · {pdfCount} PDFs na pasta)
+              </span>
             </li>
+            {toFill > 0 && (
+              <li>
+                <b>{toFill}</b> artigos que já estão na biblioteca sem PDF vão receber o PDF
+              </li>
+            )}
             {dups > 0 && (
               <li>
                 <b>{dups}</b> já estão na biblioteca (serão ignorados)
@@ -278,7 +325,16 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
               ))}
             </datalist>
           </label>
-          {withPdf === 0 && <p className="warn small">Nenhum PDF foi encontrado na exportação. Os artigos entram só com os dados; você pode anexar os PDFs depois, na aba “Ler PDF”.</p>}
+          {matched === 0 && pdfCount === 0 && (
+            <p className="warn small">
+              Não há nenhum PDF nesta seleção. Se você escolheu só o arquivo .rdf, use “Escolher a pasta da exportação” para trazer também a pasta <code>files</code>.
+            </p>
+          )}
+          {matched === 0 && pdfCount > 0 && (
+            <p className="warn small">
+              Há {pdfCount} PDFs na pasta, mas não consegui ligá-los aos artigos. Me envie as primeiras linhas de um bloco <code>&lt;z:Attachment&gt;</code> do arquivo .rdf para eu ajustar.
+            </p>
+          )}
           {progress && (
             <p className="info">
               <Loader2 size={15} className="spin" /> {progress}
@@ -288,8 +344,8 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
             <button className="btn ghost" onClick={onClose} disabled={!!progress}>
               Cancelar
             </button>
-            <button className="btn primary" onClick={run} disabled={!!progress || items.length === dups}>
-              Importar {items.length - dups} artigos
+            <button className="btn primary" onClick={run} disabled={!!progress || (items.length === dups && toFill === 0)}>
+              {items.length - dups > 0 ? `Importar ${items.length - dups} artigos` : `Anexar ${toFill} PDFs`}
             </button>
           </div>
         </>
