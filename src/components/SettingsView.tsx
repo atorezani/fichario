@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Download, FolderOpen, Import, Loader2 } from 'lucide-react';
+import { Download, FileText, FolderOpen, Import, Loader2 } from 'lucide-react';
 import { Modal } from './ui';
 import { GROUP_COLORS, type Article, type Library } from '../lib/types';
 import { downloadText, libraryName, pickLibraryFolder, savePdf } from '../lib/storage';
 import { bibtex } from '../lib/citation';
-import { findRdf, parseZoteroRdf, readRelativeFile, type ZoteroItem } from '../lib/zotero';
+import { parseZoteroRdf, sourceFromDirectory, sourceFromFiles, type ZoteroItem, type ZoteroSource } from '../lib/zotero';
 import { nowIso, today, uid } from '../lib/util';
 import { newArticle, useStore } from '../store';
 
@@ -59,9 +59,9 @@ export default function SettingsView() {
           <ol className="steps small">
             <li>No Zotero, clique com o botão direito na coleção → <b>Exportar coleção…</b></li>
             <li>
-              Formato: <b>Zotero RDF</b>, marque <b>Exportar arquivos</b> e salve.
+              Formato: <b>Zotero RDF</b>, marque <b>Exportar arquivos</b> e salve dentro de uma <b>pasta nova</b>.
             </li>
-            <li>Clique abaixo e escolha a pasta que o Zotero criou.</li>
+            <li>Clique abaixo e escolha essa pasta.</li>
           </ol>
           <button className="btn primary" onClick={() => setImporting(true)}>
             <Import size={15} /> Importar coleção do Zotero
@@ -90,7 +90,8 @@ export default function SettingsView() {
 
 function ZoteroImport({ onClose }: { onClose: () => void }) {
   const { lib, update } = useStore();
-  const [dir, setDir] = useState<FileSystemDirectoryHandle | null>(null);
+  const [source, setSource] = useState<ZoteroSource | null>(null);
+  const [extraProject, setExtraProject] = useState('');
   const [items, setItems] = useState<ZoteroItem[] | null>(null);
   const [error, setError] = useState('');
   const [collectionsAsProjects, setCAP] = useState(true);
@@ -102,21 +103,49 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
   const existingTitles = new Set(lib.articles.map((a) => a.title.toLowerCase().trim()));
   const isDup = (it: ZoteroItem) => (it.doi && existingDois.has(it.doi)) || existingTitles.has(it.title.toLowerCase().trim());
 
-  const choose = async () => {
-    setError('');
+  const load = async (src: ZoteroSource | null, from: string) => {
+    if (!src) {
+      setError(
+        from === 'files'
+          ? 'Nenhum arquivo .rdf entre os arquivos escolhidos. No Zotero, exporte no formato “Zotero RDF”.'
+          : 'Não encontrei um arquivo .rdf nessa pasta (nem nas subpastas). Confira se a exportação foi no formato “Zotero RDF” e se você escolheu a pasta certa.',
+      );
+      return;
+    }
     try {
-      const d = await window.showDirectoryPicker({ id: 'zotero-export', mode: 'read' });
-      const xml = await findRdf(d);
-      if (!xml) return setError('Não encontrei um arquivo .rdf nessa pasta. Exporte no formato “Zotero RDF”.');
-      setDir(d);
-      setItems(parseZoteroRdf(xml));
+      const parsed = parseZoteroRdf(src.xml).filter((i) => i.title.trim());
+      if (!parsed.length) return setError(`O arquivo “${src.rdfName}” foi lido, mas não tem itens. A coleção exportada estava vazia?`);
+      setSource(src);
+      setItems(parsed);
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setError((e as Error).message);
+      setError(`Não consegui ler “${src.rdfName}”: ${(e as Error).message}`);
     }
   };
 
+  const chooseFolder = async () => {
+    setError('');
+    try {
+      const d = await window.showDirectoryPicker({ id: 'zotero-export', mode: 'read' });
+      setBusyMsg('Lendo a exportação…');
+      await load(await sourceFromDirectory(d), 'folder');
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError((e as Error).message);
+    } finally {
+      setBusyMsg('');
+    }
+  };
+
+  const chooseFiles = async (list: FileList | null) => {
+    setError('');
+    if (!list?.length) return;
+    setBusyMsg('Lendo a exportação…');
+    await load(await sourceFromFiles(Array.from(list)), 'files');
+    setBusyMsg('');
+  };
+  const [busyMsg, setBusyMsg] = useState('');
+
   const run = async () => {
-    if (!items || !dir) return;
+    if (!items || !source) return;
     const toImport = items.filter((i) => !isDup(i));
     const projects = [...lib.projects];
     const themes = [...lib.themes];
@@ -145,14 +174,16 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         doi: it.doi,
         url: it.url,
         abstract: it.abstract,
-        projectIds: collectionsAsProjects ? it.collections.map((c) => ensure(projects, c)) : [],
+        projectIds: [
+          ...new Set([...(collectionsAsProjects ? it.collections.map((c) => ensure(projects, c)) : []), ...(extraProject.trim() ? [ensure(projects, extraProject.trim())] : [])]),
+        ],
         themeIds: tagsAsThemes ? it.tags.map((t) => ensure(themes, t)) : [],
       });
       if (it.pdfPath) {
         try {
-          const f = await readRelativeFile(dir, it.pdfPath);
+          const f = await source.getFile(it.pdfPath);
+          await savePdf(`${a.id}.pdf`, f);
           a.pdfFile = `${a.id}.pdf`;
-          await savePdf(a.pdfFile, f);
           pdfs++;
         } catch {
           missing++;
@@ -174,10 +205,44 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
     <Modal title="Importar do Zotero" onClose={onClose}>
       {!items && (
         <>
-          <p>Escolha a pasta exportada pelo Zotero (a que contém o arquivo .rdf e a subpasta “files”).</p>
-          <button className="btn primary" onClick={choose}>
-            <FolderOpen size={15} /> Escolher pasta exportada
-          </button>
+          <div className="zotero-help">
+            <b>1. No Zotero</b>
+            <ol className="steps small">
+              <li>
+                Clique com o botão direito na coleção → <b>Exportar coleção…</b> (ou menu <b>Arquivo → Exportar biblioteca…</b>)
+              </li>
+              <li>
+                Formato <b>Zotero RDF</b> e marque <b>Exportar arquivos</b> → OK
+              </li>
+              <li>
+                Na janela de salvar, <b>crie uma pasta nova</b> (ex.: <code>zotero-export</code>) e salve dentro dela. O Zotero grava ali um arquivo <code>.rdf</code> e uma pasta{' '}
+                <code>files</code> com os PDFs.
+              </li>
+            </ol>
+            <p className="warn small">
+              Não salve a exportação solta em <b>Downloads</b>, <b>Documentos</b> ou <b>Área de Trabalho</b>: o Chrome não deixa abrir essas pastas diretamente (“contém arquivos do
+              sistema”). Use sempre uma subpasta.
+            </p>
+            <b>2. Aqui no Fichário</b>, escolha uma das opções:
+          </div>
+          <div className="import-options">
+            <button className="btn primary" onClick={chooseFolder} disabled={!!busyMsg}>
+              <FolderOpen size={15} /> Escolher a pasta da exportação
+            </button>
+            <label className="btn ghost">
+              <input type="file" hidden {...({ webkitdirectory: '', directory: '' } as object)} onChange={(e) => chooseFiles(e.target.files)} />
+              <FolderOpen size={15} /> Se a opção acima não funcionar: enviar a pasta
+            </label>
+            <label className="btn ghost">
+              <input type="file" hidden multiple accept=".rdf,.pdf,application/pdf" onChange={(e) => chooseFiles(e.target.files)} />
+              <FileText size={15} /> Selecionar o arquivo .rdf (e, se quiser, os PDFs)
+            </label>
+          </div>
+          {busyMsg && (
+            <p className="info">
+              <Loader2 size={15} className="spin" /> {busyMsg}
+            </p>
+          )}
         </>
       )}
       {error && <p className="error">{error}</p>}
@@ -204,6 +269,16 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
             <input type="checkbox" checked={tagsAsThemes} onChange={(e) => setTAT(e.target.checked)} />
             Transformar tags manuais em temas ({tags.size})
           </label>
+          <label className="fich-field mt">
+            <span>Colocar todos estes artigos também no projeto (opcional)</span>
+            <input list="proj-names" placeholder="Nome de um projeto existente ou novo" value={extraProject} onChange={(e) => setExtraProject(e.target.value)} />
+            <datalist id="proj-names">
+              {lib.projects.map((p) => (
+                <option key={p.id} value={p.name} />
+              ))}
+            </datalist>
+          </label>
+          {withPdf === 0 && <p className="warn small">Nenhum PDF foi encontrado na exportação. Os artigos entram só com os dados; você pode anexar os PDFs depois, na aba “Ler PDF”.</p>}
           {progress && (
             <p className="info">
               <Loader2 size={15} className="spin" /> {progress}

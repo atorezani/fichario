@@ -129,19 +129,59 @@ export function parseZoteroRdf(xml: string): ZoteroItem[] {
   return items;
 }
 
-export async function findRdf(dir: FileSystemDirectoryHandle) {
+/** De onde vêm o RDF e os PDFs: uma pasta aberta pelo seletor ou uma lista de arquivos. */
+export interface ZoteroSource {
+  xml: string;
+  rdfName: string;
+  getFile(path: string): Promise<File>;
+}
+
+async function findRdfIn(dir: FileSystemDirectoryHandle, depth: number): Promise<{ file: File; dir: FileSystemDirectoryHandle } | null> {
+  const subdirs: FileSystemDirectoryHandle[] = [];
   for await (const [name, h] of dir.entries()) {
-    if (h.kind === 'file' && name.toLowerCase().endsWith('.rdf')) {
-      return await (await (h as FileSystemFileHandle).getFile()).text();
+    if (h.kind === 'file' && name.toLowerCase().endsWith('.rdf')) return { file: await (h as FileSystemFileHandle).getFile(), dir };
+    if (h.kind === 'directory' && name !== 'files' && !name.startsWith('.')) subdirs.push(h as FileSystemDirectoryHandle);
+  }
+  if (depth < 2) {
+    for (const sub of subdirs) {
+      const r = await findRdfIn(sub, depth + 1);
+      if (r) return r;
     }
   }
   return null;
 }
 
-export async function readRelativeFile(dir: FileSystemDirectoryHandle, path: string) {
-  const parts = path.split('/').filter(Boolean);
-  let cur: FileSystemDirectoryHandle = dir;
-  for (const p of parts.slice(0, -1)) cur = await cur.getDirectoryHandle(p);
-  const fh = await cur.getFileHandle(parts[parts.length - 1]);
-  return await fh.getFile();
+/** Procura o .rdf na pasta escolhida ou em até duas subpastas abaixo dela. */
+export async function sourceFromDirectory(dir: FileSystemDirectoryHandle): Promise<ZoteroSource | null> {
+  const found = await findRdfIn(dir, 0);
+  if (!found) return null;
+  return {
+    xml: await found.file.text(),
+    rdfName: found.file.name,
+    getFile: async (path) => {
+      const parts = path.split('/').filter(Boolean);
+      let cur = found.dir;
+      for (const p of parts.slice(0, -1)) cur = await cur.getDirectoryHandle(p);
+      return await (await cur.getFileHandle(parts[parts.length - 1])).getFile();
+    },
+  };
+}
+
+/** Arquivos escolhidos por <input> (pasta inteira ou o .rdf + PDFs soltos). */
+export async function sourceFromFiles(files: File[]): Promise<ZoteroSource | null> {
+  const rel = (f: File) => f.webkitRelativePath || f.name;
+  const rdf = files.find((f) => f.name.toLowerCase().endsWith('.rdf'));
+  if (!rdf) return null;
+  const base = rel(rdf).split('/').slice(0, -1).join('/');
+  const byPath = new Map(files.map((f) => [rel(f), f]));
+  const byName = new Map(files.map((f) => [f.name, f]));
+  return {
+    xml: await rdf.text(),
+    rdfName: rdf.name,
+    getFile: async (path) => {
+      const f = byPath.get(base ? `${base}/${path}` : path) ?? byName.get(path.split('/').pop() || '');
+      if (!f) throw new Error('PDF não encontrado: ' + path);
+      return f;
+    },
+  };
 }

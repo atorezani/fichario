@@ -1835,3 +1835,23 @@ blockquote {
 .group-card .progress {
   flex: none;
 }
+.zotero-help {
+  margin-bottom: 12px;
+}
+.zotero-help .steps {
+  margin: 6px 0 10px;
+}
+.import-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.import-options .btn {
+  justify-content: center;
+  white-space: normal;
+  text-align: center;
+}
+.warn {
+  display: block;
+}
