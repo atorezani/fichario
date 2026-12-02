@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
 import { BookOpenCheck, Check, PartyPopper } from 'lucide-react';
-import { Empty, ProgressBar } from './ui';
+import { Empty, ProgressBar, ProjectSelect, RichTitle } from './ui';
 import { GRADES, isDue, nextRevisit, previewInterval, schedule, REVISIT_STEPS } from '../lib/srs';
 import { addDays, formatDate, today } from '../lib/util';
 import { navigate, useStore } from '../store';
+import { descendants } from '../lib/groups';
 
 export default function ReviewView() {
   const { lib, updateQuestion, updateArticle, logReview } = useStore();
   const [project, setProject] = useState('');
-  const inProject = (articleId: string) => !project || lib.articles.find((a) => a.id === articleId)?.projectIds.includes(project);
+  const projSet = project ? descendants(lib.projects, project) : null;
+  const artIn = (a?: { projectIds: string[] }) => !projSet || !!a?.projectIds.some((x) => projSet.has(x));
+  const inProject = (articleId: string) => artIn(lib.articles.find((a) => a.id === articleId));
 
   // a fila é fixada no início da sessão para não "pular" enquanto você responde
   const [queue, setQueue] = useState<string[] | null>(null);
@@ -16,7 +19,7 @@ export default function ReviewView() {
   const [showAnswer, setShowAnswer] = useState(false);
 
   const due = lib.questions.filter((q) => isDue(q.due) && inProject(q.articleId));
-  const dueArticles = lib.articles.filter((a) => a.revisit && isDue(a.revisit.due) && (!project || a.projectIds.includes(project)));
+  const dueArticles = lib.articles.filter((a) => a.revisit && isDue(a.revisit.due) && artIn(a));
   const upcoming = useMemo(() => {
     const out: { date: string; n: number }[] = [];
     for (let i = 1; i <= 14; i++) {
@@ -71,7 +74,7 @@ export default function ReviewView() {
           </div>
           <div className="card flash-card">
             <button className="link small muted" onClick={() => navigate(`artigo/${article?.id}`)}>
-              {article?.title}
+              <RichTitle text={article?.title || ''} />
             </button>
             <h2 className="pre">{current.prompt}</h2>
             {showAnswer ? (
@@ -114,14 +117,7 @@ export default function ReviewView() {
           <h1 className="page-title">Revisões</h1>
           <p className="muted">Repetição espaçada das suas perguntas e revisitas periódicas aos artigos lidos.</p>
         </div>
-        <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Projeto">
-          <option value="">Todos os projetos</option>
-          {lib.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <ProjectSelect value={project} onChange={setProject} />
       </div>
 
       <div className="stats">
@@ -193,7 +189,7 @@ export default function ReviewView() {
           {dueArticles.map((a) => (
             <div key={a.id} className="revisit">
               <button className="link conn-title" onClick={() => navigate(`artigo/${a.id}`)}>
-                {a.title}
+                <RichTitle text={a.title} />
               </button>
               <button
                 className="btn ghost sm"

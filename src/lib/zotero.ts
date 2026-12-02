@@ -26,6 +26,8 @@ export interface ZoteroItem {
   abstract: string;
   tags: string[];
   collections: string[];
+  /** identificadores das coleções (rdf:about), para montar a hierarquia */
+  collectionKeys: string[];
   pdfPath?: string;
   /** números dos anexos ("#item_123" → "123"), para achar files/123/*.pdf */
   attachmentIds: string[];
@@ -46,6 +48,38 @@ const safeDecode = (s: string) => {
   }
 };
 
+export interface ZoteroCollection {
+  key: string;
+  name: string;
+  parentKey?: string;
+  items: string[];
+}
+
+function parseCollectionsFromDoc(doc: Document): ZoteroCollection[] {
+  const els = Array.from(doc.getElementsByTagNameNS(NS.z, 'Collection'));
+  const cols = els.map((el, i) => ({ el, key: about(el) || `#collection_anon_${i}`, name: txt(el, NS.dc, 'title') || 'Sem título' }));
+  const isCol = new Set(cols.map((c) => c.key));
+  const out: ZoteroCollection[] = cols.map((c) => ({ key: c.key, name: c.name, items: [] }));
+  const byKey = new Map(out.map((c) => [c.key, c]));
+  for (const c of cols) {
+    for (const part of kids(c.el, NS.dcterms, 'hasPart')) {
+      const inner = part.firstElementChild;
+      const ref = inner ? about(inner) : resource(part);
+      if (!ref) continue;
+      if (isCol.has(ref)) byKey.get(ref)!.parentKey = c.key;
+      else byKey.get(c.key)!.items.push(ref);
+    }
+  }
+  return out;
+}
+
+/** Coleções do Zotero com a relação pai → filho. */
+export function parseZoteroCollections(xml: string): ZoteroCollection[] {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror')) return [];
+  return parseCollectionsFromDoc(doc);
+}
+
 export function parseZoteroRdf(xml: string): ZoteroItem[] {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Arquivo RDF inválido.');
@@ -58,11 +92,11 @@ export function parseZoteroRdf(xml: string): ZoteroItem[] {
 
   // coleções → itens
   const collectionsOf = new Map<string, string[]>();
-  for (const col of Array.from(rootEl.children).filter((c) => c.namespaceURI === NS.z && c.localName === 'Collection')) {
-    const name = txt(col, NS.dc, 'title');
-    for (const part of kids(col, NS.dcterms, 'hasPart')) {
-      const r = resource(part);
-      collectionsOf.set(r, [...(collectionsOf.get(r) || []), name]);
+  const collectionKeysOf = new Map<string, string[]>();
+  for (const col of parseCollectionsFromDoc(doc)) {
+    for (const r of col.items) {
+      collectionsOf.set(r, [...(collectionsOf.get(r) || []), col.name]);
+      collectionKeysOf.set(r, [...(collectionKeysOf.get(r) || []), col.key]);
     }
   }
 
@@ -151,6 +185,7 @@ export function parseZoteroRdf(xml: string): ZoteroItem[] {
       abstract: txt(el, NS.dcterms, 'abstract'),
       tags,
       collections: collectionsOf.get(ref) || [],
+      collectionKeys: collectionKeysOf.get(ref) || [],
       pdfPath,
       attachmentIds,
     });

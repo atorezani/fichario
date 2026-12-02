@@ -37,7 +37,7 @@ export function timeAgo(iso: string) {
 }
 
 export const normalize = (s: string) =>
-  (s || '')
+  plain(s || '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase();
@@ -146,3 +146,30 @@ export function findAccessions(text: string) {
   }
   return out;
 }
+
+/* ---------- títulos com itálico (<i>Aedes aegypti</i>) ---------- */
+
+const ENT: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
+
+/** Texto puro, sem marcação HTML (para busca, ordenação, listas e BibTeX). */
+export const plain = (s: string) =>
+  (s || '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENT[m])
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** HTML seguro: escapa tudo e mantém apenas itálico, negrito, sobrescrito e subscrito. */
+export function inlineHtml(s: string) {
+  const esc = plainEntities(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return esc
+    .replace(/&lt;(\/?)(?:i|em)(?:\s[^&]*)?&gt;/gi, '<$1i>')
+    .replace(/&lt;(\/?)(?:b|strong)(?:\s[^&]*)?&gt;/gi, '<$1b>')
+    .replace(/&lt;(\/?)(sup|sub)(?:\s[^&]*)?&gt;/gi, '<$1$2>')
+    .replace(/&lt;\/?[a-z][^&]*&gt;/gi, '');
+}
+
+const plainEntities = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENT[m]);

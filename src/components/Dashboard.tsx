@@ -1,9 +1,10 @@
 import { BookOpen, CalendarCheck, Highlighter, NotebookPen, Plus, Check } from 'lucide-react';
-import { ArticleRow, Cover, Empty, GroupChip, ProgressBar, ProgressRing } from './ui';
+import { ArticleRow, Cover, Empty, GroupChip, ProgressBar, ProgressRing, RichTitle } from './ui';
 import { categoryInfo } from '../lib/types';
 import { isDue, nextRevisit } from '../lib/srs';
 import { progressOf, shortAuthors, timeAgo, today } from '../lib/util';
 import { navigate, useStore } from '../store';
+import { inProject } from '../lib/groups';
 
 export default function Dashboard({ onAdd }: { onAdd: () => void }) {
   const { lib, updateArticle, logReview } = useStore();
@@ -94,7 +95,9 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
             <div className="card continue" onClick={() => navigate(`artigo/${reading.id}/pdf`)} role="button">
               <Cover article={reading} size="lg" />
               <div className="continue-main">
-                <h3>{reading.title}</h3>
+                <h3>
+                  <RichTitle text={reading.title} />
+                </h3>
                 <div className="meta">
                   {shortAuthors(reading.authors)} · {reading.year}
                   {reading.journal && <> · <i>{reading.journal}</i></>}
@@ -141,7 +144,7 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
                   <div>
                     <p className="clamp-2">{n.text}</p>
                     <span className="muted small">
-                      {timeAgo(n.at)} · em <b>{n.article.title.slice(0, 70)}</b>
+                      {timeAgo(n.at)} · em <b><RichTitle text={n.article.title} max={70} /></b>
                     </span>
                   </div>
                 </div>
@@ -174,7 +177,7 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
                   <Check size={12} />
                 </button>
                 <button className="link" onClick={() => navigate(`artigo/${a.id}`)}>
-                  Revisitar: {a.title.slice(0, 60)}
+                  Revisitar: <RichTitle text={a.title} max={60} />
                 </button>
               </li>
             ))}
@@ -195,13 +198,16 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
             </button>
           </div>
           <div className="group-list">
-            {lib.projects.map((p) => (
-              <button key={p.id} className="group-line" onClick={() => navigate(`biblioteca?projeto=${p.id}`)}>
-                <span className="dot" style={{ background: p.color }} />
-                {p.name}
-                <span className="muted">{articles.filter((a) => a.projectIds.includes(p.id)).length}</span>
-              </button>
-            ))}
+            {lib.projects
+              .filter((p) => !p.parentId || !lib.projects.some((x) => x.id === p.parentId))
+              .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+              .map((p) => (
+                <button key={p.id} className="group-line" onClick={() => navigate(`biblioteca?projeto=${p.id}`)}>
+                  <span className="dot" style={{ background: p.color }} />
+                  {p.name}
+                  <span className="muted">{articles.filter((a) => inProject(a, lib.projects, p.id)).length}</span>
+                </button>
+              ))}
             {!lib.projects.length && <span className="muted small">Nenhum projeto criado.</span>}
           </div>
         </div>

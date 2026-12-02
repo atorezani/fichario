@@ -5,7 +5,7 @@ import { Modal, GroupPicker } from './ui';
 import MetadataForm, { emptyDraft, fromDraft, toDraft, type MetaDraft } from './MetadataForm';
 import { fetchByDoi } from '../lib/citation';
 import { savePdf } from '../lib/storage';
-import { cleanDoi } from '../lib/util';
+import { cleanDoi, plain } from '../lib/util';
 import { navigate, newArticle, useStore } from '../store';
 
 async function extractDoiFromPdf(file: File) {
@@ -121,7 +121,7 @@ export default function AddArticle({ onClose, defaultProject }: { onClose: () =>
         </p>
       )}
       {error && <p className="error">{error}</p>}
-      {duplicate && <p className="warn">Atenção: já existe um artigo com esse DOI na biblioteca (“{duplicate.title}”).</p>}
+      {duplicate && <p className="warn">Atenção: já existe um artigo com esse DOI na biblioteca (“{plain(duplicate.title)}”).</p>}
 
       {!hasMeta && (
         <button className="link" onClick={() => setHasMeta(true)}>

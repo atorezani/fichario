@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, ExternalLink, FileUp, Link2, Plus, Star, Trash2 } from 'lucide-react';
 import PdfViewer from './PdfViewer';
-import { ArticleChips, AutoText, CopyButton, Cover, Empty, GroupPicker, ProgressRing } from './ui';
+import { ArticleChips, AutoText, CopyButton, Cover, Empty, GroupPicker, ProgressRing, RichTitle } from './ui';
 import MetadataForm, { fromDraft, toDraft } from './MetadataForm';
 import type { Article, Category, Note, Status } from '../lib/types';
 import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, STATUS_LABEL, categoryInfo } from '../lib/types';
 import { abnt, apa, bibtex, copyRich, fetchByDoi } from '../lib/citation';
 import { savePdf } from '../lib/storage';
-import { findAccessions, fichamentoCompletion, formatDate, nowIso, progressOf, shortAuthors, suggestRelated, uid } from '../lib/util';
+import { findAccessions, fichamentoCompletion, formatDate, nowIso, plain, progressOf, shortAuthors, suggestRelated, uid } from '../lib/util';
 import { nextRevisit } from '../lib/srs';
 import { navigate, useStore } from '../store';
 
@@ -53,7 +53,9 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
         <div className="article-head-main">
           {active !== 'pdf' && <Cover article={article} size="lg" />}
           <div className="article-head-text">
-            <h1>{article.title || 'Sem título'}</h1>
+            <h1>
+              <RichTitle text={article.title} />
+            </h1>
             <div className="meta">
               {shortAuthors(article.authors)} · {article.year || 's.d.'}
               {article.journal && <> · <i>{article.journal}</i></>}
@@ -83,7 +85,7 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
               className="icon-btn danger"
               aria-label="Excluir artigo"
               onClick={() => {
-                if (confirm(`Excluir “${article.title}”? O PDF, as marcações, anotações e perguntas também serão apagados.`)) {
+                if (confirm(`Excluir “${plain(article.title)}”? O PDF, as marcações, anotações e perguntas também serão apagados.`)) {
                   deleteArticle(id);
                   navigate('biblioteca');
                 }
@@ -398,7 +400,7 @@ function Connections({ article }: { article: Article }) {
   const [note, setNote] = useState('');
   const conns = lib.connections.filter((c) => c.from === article.id || c.to === article.id);
   const suggestions = suggestRelated(lib, article);
-  const others = lib.articles.filter((a) => a.id !== article.id).sort((a, b) => a.title.localeCompare(b.title));
+  const others = lib.articles.filter((a) => a.id !== article.id).sort((a, b) => plain(a.title).localeCompare(plain(b.title), 'pt-BR'));
   const title = (id: string) => lib.articles.find((a) => a.id === id)?.title || '(removido)';
   return (
     <div className="two-col">
@@ -416,7 +418,7 @@ function Connections({ article }: { article: Article }) {
             <option value="">Escolha um artigo…</option>
             {others.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.title.slice(0, 90)} ({a.year})
+                {plain(a.title).slice(0, 90)} ({a.year})
               </option>
             ))}
           </select>
@@ -442,7 +444,7 @@ function Connections({ article }: { article: Article }) {
               <div>
                 <span className="muted small">{out ? `Este artigo ${c.type}` : `${c.type} este artigo:`}</span>
                 <button className="link conn-title" onClick={() => navigate(`artigo/${other}`)}>
-                  {title(other)}
+                  <RichTitle text={title(other)} />
                 </button>
                 {c.note && <p className="small">{c.note}</p>}
               </div>
@@ -462,7 +464,7 @@ function Connections({ article }: { article: Article }) {
         {suggestions.map((s) => (
           <div key={s.article.id} className="sugg">
             <button className="link conn-title" onClick={() => navigate(`artigo/${s.article.id}`)}>
-              {s.article.title}
+              <RichTitle text={s.article.title} />
             </button>
             <div className="muted small">
               {s.sharedThemes.map((t) => lib.themes.find((x) => x.id === t)?.name).join(', ')}

@@ -1,5 +1,5 @@
 import type { Article, Author } from './types';
-import { cleanDoi, initials } from './util';
+import { cleanDoi, initials, inlineHtml, plain } from './util';
 
 export interface Metadata {
   title: string;
@@ -14,6 +14,16 @@ export interface Metadata {
   abstract: string;
 }
 
+/** Mantém <i>, <b>, <sup>, <sub> (nomes de espécies em itálico) e remove o resto. */
+const keepInline = (s: string) =>
+  (s || '')
+    .replace(/<\/?(?:jats:|mml:)?(italic|i|em)>/gi, (m) => (m.startsWith('</') ? '</i>' : '<i>'))
+    .replace(/<\/?(?:jats:)?(bold|b|strong)>/gi, (m) => (m.startsWith('</') ? '</b>' : '<b>'))
+    .replace(/<\/?(?:jats:)?(sup|sub)>/gi, (m) => m.replace('jats:', ''))
+    .replace(/<(?!\/?(i|b|sup|sub)>)[^>]+>/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const stripTags = (s: string) =>
   (s || '')
     .replace(/<jats:title>.*?<\/jats:title>/gi, '')
@@ -26,7 +36,7 @@ function fromCsl(m: any): Metadata {
   const title = Array.isArray(m.title) ? m.title[0] : m.title;
   const journal = Array.isArray(m['container-title']) ? m['container-title'][0] : m['container-title'];
   return {
-    title: stripTags(title || ''),
+    title: keepInline(title || ''),
     authors: (m.author || [])
       .map((a: any) => ({ given: a.given || '', family: a.family || a.name || a.literal || '' }))
       .filter((a: Author) => a.family),
@@ -73,10 +83,10 @@ export function abnt(a: Pick<Article, 'title' | 'authors' | 'year' | 'journal' |
   const parts: string[] = [];
   const htmlParts: string[] = [];
   const au = abntAuthors(a.authors);
-  const title = a.title.replace(/\.$/, '');
-  const lead = `${au ? au.replace(/\.$/, '') + '. ' : ''}${title}. `;
-  parts.push(lead);
-  htmlParts.push(esc(lead));
+  const title = plain(a.title).replace(/\.$/, '');
+  const auLead = au ? au.replace(/\.$/, '') + '. ' : '';
+  parts.push(`${auLead}${title}. `);
+  htmlParts.push(`${esc(auLead)}${inlineHtml(a.title).replace(/\.$/, '')}. `);
   const tail: string[] = [];
   if (a.volume) tail.push(`v. ${a.volume}`);
   if (a.issue) tail.push(`n. ${a.issue}`);
@@ -111,10 +121,10 @@ function apaAuthors(authors: Author[]) {
 export function apa(a: Pick<Article, 'title' | 'authors' | 'year' | 'journal' | 'volume' | 'issue' | 'pages' | 'doi'>) {
   const au = apaAuthors(a.authors);
   const year = `(${a.year || 's.d.'}).`;
-  const title = a.title.replace(/\.$/, '') + '.';
-  const lead = `${au ? (au.endsWith('.') ? au : au + '.') + ' ' : ''}${year} ${title}`;
-  let text = lead;
-  let html = esc(lead);
+  const title = plain(a.title).replace(/\.$/, '') + '.';
+  const auYear = `${au ? (au.endsWith('.') ? au : au + '.') + ' ' : ''}${year} `;
+  let text = auYear + title;
+  let html = esc(auYear) + inlineHtml(a.title).replace(/\.$/, '') + '.';
   if (a.journal) {
     let src = a.journal;
     let srcHtml = `<i>${esc(a.journal)}</i>`;
@@ -156,9 +166,9 @@ export async function copyRich(text: string, html: string) {
 }
 
 export function bibtex(a: Article) {
-  const key = `${(a.authors[0]?.family || 'anon').replace(/[^A-Za-z]/g, '')}${a.year}${(a.title.split(/\s+/)[0] || '').replace(/[^A-Za-z]/g, '')}`;
+  const key = `${(a.authors[0]?.family || 'anon').replace(/[^A-Za-z]/g, '')}${a.year}${(plain(a.title).split(/\s+/)[0] || '').replace(/[^A-Za-z]/g, '')}`;
   const f: [string, string][] = [
-    ['title', a.title],
+    ['title', plain(a.title)],
     ['author', a.authors.map((x) => `${x.family}, ${x.given}`).join(' and ')],
     ['journal', a.journal],
     ['year', a.year],

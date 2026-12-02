@@ -93,6 +93,8 @@ function useStoreValue(initial: Library) {
             a.id === id ? { ...a, ...(typeof patch === 'function' ? patch(a) : patch), ...(touch ? { updatedAt: nowIso() } : {}) } : a,
           ),
         })),
+      updateArticles: (ids: Set<string>, fn: (a: Article) => Partial<Article>) =>
+        update((l) => ({ ...l, articles: l.articles.map((a) => (ids.has(a.id) ? { ...a, ...fn(a), updatedAt: nowIso() } : a)) })),
       deleteArticle: (id: string) =>
         update((l) => {
           const a = l.articles.find((x) => x.id === id);
@@ -114,9 +116,11 @@ function useStoreValue(initial: Library) {
       deleteGroup: (kind: 'projects' | 'themes', id: string) =>
         update((l) => {
           const field = kind === 'projects' ? 'projectIds' : 'themeIds';
+          const removed = l[kind].find((g) => g.id === id);
           return {
             ...l,
-            [kind]: l[kind].filter((g) => g.id !== id),
+            // subprojetos sobem um nível
+            [kind]: l[kind].filter((g) => g.id !== id).map((g) => (g.parentId === id ? { ...g, parentId: removed?.parentId } : g)),
             articles: l.articles.map((a) => (a[field].includes(id) ? { ...a, [field]: a[field].filter((x) => x !== id) } : a)),
           };
         }),

@@ -304,7 +304,7 @@ hr {
 /* ---------- estrutura ---------- */
 .shell {
   display: grid;
-  grid-template-columns: 236px 1fr;
+  grid-template-columns: 264px 1fr;
   height: 100vh;
 }
 .sidebar {
@@ -1854,4 +1854,221 @@ blockquote {
 }
 .warn {
   display: block;
+}
+
+/* ---------- árvore de projetos ---------- */
+.tree-card {
+  padding: 8px 10px;
+}
+.tree-tools {
+  display: flex;
+  gap: 14px;
+  justify-content: flex-end;
+  padding: 2px 8px 6px;
+}
+.tree-row {
+  --depth: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px calc(8px + var(--depth) * 24px);
+  border-radius: 8px;
+}
+.tree-row:hover {
+  background: #f5faf8;
+}
+.tree-row .dot {
+  background: var(--c);
+}
+.tree-toggle {
+  border: 0;
+  background: none;
+  padding: 2px;
+  display: grid;
+  color: var(--muted);
+  border-radius: 5px;
+}
+.tree-toggle:hover {
+  background: var(--accent-soft);
+}
+.tree-toggle.hide {
+  visibility: hidden;
+}
+.tree-name {
+  color: var(--text);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-count {
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.tree-progress {
+  margin-left: auto;
+  width: 120px;
+  display: flex;
+}
+.tree-actions {
+  display: flex;
+  opacity: 0.35;
+  transition: opacity 0.15s;
+}
+.tree-row:hover .tree-actions,
+.tree-actions:focus-within {
+  opacity: 1;
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+}
+.side-tree {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 6px;
+  max-height: 42vh;
+  overflow-y: auto;
+}
+.side-tree-row {
+  --depth: 0;
+  display: flex;
+  align-items: center;
+  padding-left: calc(16px + var(--depth) * 14px);
+  border-radius: 7px;
+}
+.side-tree-row:hover {
+  background: var(--sidebar-2);
+}
+.side-tree-row.active {
+  background: var(--sidebar-active);
+}
+.side-tree-row .tree-toggle {
+  color: var(--sidebar-text);
+  opacity: 0.7;
+}
+.side-tree-row .tree-toggle:hover {
+  background: transparent;
+  opacity: 1;
+}
+.sidebar .side-tree-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  color: var(--sidebar-text);
+  font-size: 13px;
+  padding: 5px 6px 5px 2px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-tree-row.active .side-tree-name {
+  color: #fff;
+  font-weight: 600;
+}
+.side-tree-name .dot {
+  width: 7px;
+  height: 7px;
+}
+
+/* ---------- biblioteca: subprojetos e seleção ---------- */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.crumbs span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+}
+.crumbs .link {
+  color: var(--muted);
+  font-weight: 500;
+}
+.subprojects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.subprojects .chip {
+  cursor: pointer;
+}
+.subprojects .chip .muted {
+  font-weight: 400;
+}
+.sub-toggle {
+  margin: 0 0 0 auto;
+  gap: 6px;
+}
+.list-count {
+  margin: 0;
+}
+.select-all {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 6px 12px 8px;
+  border-bottom: 1px solid #edf2f1;
+}
+.select-all input,
+.row-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.article-row.selected {
+  background: var(--accent-soft);
+}
+.bulk-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--sidebar);
+  color: #fff;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(14, 59, 74, 0.2);
+}
+.bulk-bar select {
+  font-size: 13px;
+  padding: 5px 26px 5px 8px;
+  max-width: 230px;
+}
+.bulk-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.bulk-flash {
+  color: #9fe5d5;
+  font-size: 13px;
+}
+.bulk-clear {
+  margin-left: auto;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.bulk-clear:hover:not(:disabled) {
+  background: var(--sidebar-active);
+  border-color: rgba(255, 255, 255, 0.5);
 }

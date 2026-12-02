@@ -7,6 +7,7 @@ import Dashboard from './components/Dashboard';
 import LibraryView from './components/LibraryView';
 import ArticleView from './components/ArticleView';
 import GroupsView from './components/GroupsView';
+import ProjectsView, { SidebarProjects } from './components/ProjectsView';
 import AnnotationsView from './components/AnnotationsView';
 import ReviewView from './components/ReviewView';
 import SearchView from './components/SearchView';
@@ -160,7 +161,7 @@ function Shell() {
       body = <ArticleView key={route.id} id={route.id!} tab={route.tab} />;
       break;
     case 'projetos':
-      body = <GroupsView kind="projects" />;
+      body = <ProjectsView />;
       break;
     case 'temas':
       body = <GroupsView kind="themes" />;
@@ -189,11 +190,14 @@ function Shell() {
         </button>
         <nav>
           {nav.map((n) => (
-            <button key={n.view} className={route.view === n.view ? 'active' : ''} onClick={() => navigate(n.view)}>
-              <n.icon size={18} />
-              <span>{n.label}</span>
-              {!!n.badge && <span className="badge">{n.badge}</span>}
-            </button>
+            <div key={n.view} className="nav-group">
+              <button className={route.view === n.view ? 'active' : ''} onClick={() => navigate(n.view)}>
+                <n.icon size={18} />
+                <span>{n.label}</span>
+                {!!n.badge && <span className="badge">{n.badge}</span>}
+              </button>
+              {n.view === 'projetos' && <SidebarProjects activeId={route.view === 'biblioteca' ? route.params.get('projeto') || '' : ''} />}
+            </div>
           ))}
         </nav>
         <div className="sidebar-foot">

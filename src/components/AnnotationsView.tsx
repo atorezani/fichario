@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Highlighter } from 'lucide-react';
-import { Empty, Highlight as Mark } from './ui';
+import { Empty, Highlight as Mark, ProjectSelect, RichTitle } from './ui';
+import { inProject } from '../lib/groups';
 import { CATEGORIES, categoryInfo, type Category } from '../lib/types';
 import { normalize, timeAgo } from '../lib/util';
 import { navigate, useStore } from '../store';
@@ -14,7 +15,7 @@ export default function AnnotationsView() {
   const [q, setQ] = useState('');
 
   const items = lib.articles
-    .filter((a) => !project || a.projectIds.includes(project))
+    .filter((a) => !project || inProject(a, lib.projects, project))
     .flatMap((a) => [
       ...a.highlights.map((h) => ({ kind: 'h' as const, id: h.id, text: h.text, comment: h.comment, cat: h.category as Category | 'geral', page: h.page, at: h.createdAt, article: a })),
       ...a.notes.map((n) => ({ kind: 'n' as const, id: n.id, text: n.text, comment: '', cat: n.category, page: 0, at: n.updatedAt, article: a })),
@@ -37,14 +38,7 @@ export default function AnnotationsView() {
           <option value="h">Só marcações do PDF</option>
           <option value="n">Só anotações</option>
         </select>
-        <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Projeto">
-          <option value="">Todos os projetos</option>
-          {lib.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <ProjectSelect value={project} onChange={setProject} />
       </div>
       <div className="cat-filter">
         <button className={!cat ? 'on' : ''} onClick={() => setCat('')}>
@@ -93,7 +87,7 @@ export default function AnnotationsView() {
                 </p>
               )}
               <span className="muted small">
-                {timeAgo(x.at)} · <b>{x.article.title.slice(0, 80)}</b>
+                {timeAgo(x.at)} · <b><RichTitle text={x.article.title} max={80} /></b>
               </span>
             </div>
           ))}

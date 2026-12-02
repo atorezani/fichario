@@ -143,6 +143,8 @@ export interface Group {
   description: string;
   color: string;
   createdAt: string;
+  /** só projetos: projeto-mãe (hierarquia como as coleções do Zotero) */
+  parentId?: string;
 }
 
 export interface Library {

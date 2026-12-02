@@ -1,7 +1,7 @@
 import { Search } from 'lucide-react';
 import { Empty, Highlight as Mark } from './ui';
 import { CHECKLIST_FIELDS, FICHAMENTO_FIELDS, categoryInfo } from '../lib/types';
-import { normalize, shortAuthors } from '../lib/util';
+import { normalize, plain, shortAuthors } from '../lib/util';
 import { navigate, useStore } from '../store';
 
 interface Hit {
@@ -28,7 +28,7 @@ export default function SearchView({ q }: { q: string }) {
   if (nq.length >= 2) {
     for (const a of lib.articles) {
       const hits: Hit[] = [];
-      const meta = `${a.title} · ${shortAuthors(a.authors)} · ${a.journal} · ${a.year} · ${a.doi}`;
+      const meta = `${plain(a.title)} · ${shortAuthors(a.authors)} · ${a.journal} · ${a.year} · ${a.doi}`;
       if (has(meta) || has(a.authors.map((x) => `${x.given} ${x.family}`).join(' '))) hits.push({ articleId: a.id, tab: 'fichamento', where: 'Dados do artigo', text: meta });
       if (has(a.abstract)) hits.push({ articleId: a.id, tab: 'dados', where: 'Resumo', text: clip(a.abstract, q) });
       for (const f of FICHAMENTO_FIELDS) if (has(a.fichamento[f.key])) hits.push({ articleId: a.id, tab: 'fichamento', where: `Fichamento · ${f.label}`, text: clip(a.fichamento[f.key]!, q) });
@@ -65,7 +65,7 @@ export default function SearchView({ q }: { q: string }) {
         return (
           <div key={id} className="card search-group">
             <button className="link search-title" onClick={() => navigate(`artigo/${id}`)}>
-              <Mark text={a.title} query={q} />
+              <Mark text={plain(a.title)} query={q} />
             </button>
             <div className="meta">
               {shortAuthors(a.authors)} · {a.year}

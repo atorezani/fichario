@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FolderKanban, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
-import { Empty, Modal, ProgressBar } from './ui';
+import { Empty, Modal, ProgressBar, RichTitle } from './ui';
 import { GROUP_COLORS, type Group } from '../lib/types';
 import { fichamentoCompletion } from '../lib/util';
 import { navigate, useStore } from '../store';
@@ -82,7 +82,7 @@ export default function GroupsView({ kind }: { kind: 'projects' | 'themes' }) {
                 {arts.slice(0, 4).map((a) => (
                   <li key={a.id}>
                     <button className="link" onClick={() => navigate(`artigo/${a.id}`)}>
-                      {a.title.slice(0, 80)}
+                      <RichTitle text={a.title} max={80} />
                     </button>
                   </li>
                 ))}

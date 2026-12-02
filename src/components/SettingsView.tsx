@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Download, FileText, FolderOpen, Import, Loader2 } from 'lucide-react';
 import { Modal } from './ui';
 import { GROUP_COLORS, type Article, type Library } from '../lib/types';
 import { downloadText, libraryName, pickLibraryFolder, savePdf } from '../lib/storage';
 import { bibtex } from '../lib/citation';
-import { parseZoteroRdf, resolvePdf, sourceFromDirectory, sourceFromFiles, type PdfEntry, type ZoteroItem, type ZoteroSource } from '../lib/zotero';
-import { nowIso, today, uid } from '../lib/util';
+import { parseZoteroCollections, parseZoteroRdf, resolvePdf, sourceFromDirectory, sourceFromFiles, type PdfEntry, type ZoteroItem, type ZoteroSource } from '../lib/zotero';
+import { normalize, nowIso, today, uid } from '../lib/util';
 import { newArticle, useStore } from '../store';
 
 export default function SettingsView() {
@@ -93,6 +93,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
   const [source, setSource] = useState<ZoteroSource | null>(null);
   const [pdfCount, setPdfCount] = useState(0);
   const [matches, setMatches] = useState<Map<string, PdfEntry>>(new Map());
+  const colsTree = useMemo(() => (source ? parseZoteroCollections(source.xml) : []), [source]);
   const [extraProject, setExtraProject] = useState('');
   const [items, setItems] = useState<ZoteroItem[] | null>(null);
   const [error, setError] = useState('');
@@ -102,10 +103,11 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
   const [done, setDone] = useState<string>('');
 
   const existingDois = new Set(lib.articles.map((a) => a.doi.toLowerCase()).filter(Boolean));
-  const existingTitles = new Set(lib.articles.map((a) => a.title.toLowerCase().trim()));
-  const isDup = (it: ZoteroItem) => (it.doi && existingDois.has(it.doi)) || existingTitles.has(it.title.toLowerCase().trim());
+  const tkey = (t: string) => normalize(t);
+  const existingTitles = new Set(lib.articles.map((a) => tkey(a.title)));
+  const isDup = (it: ZoteroItem) => (it.doi && existingDois.has(it.doi)) || existingTitles.has(tkey(it.title));
   const existingOf = (it: ZoteroItem) =>
-    lib.articles.find((a) => (it.doi && a.doi.toLowerCase() === it.doi) || a.title.toLowerCase().trim() === it.title.toLowerCase().trim());
+    lib.articles.find((a) => (it.doi && a.doi.toLowerCase() === it.doi) || tkey(a.title) === tkey(it.title));
 
   const load = async (src: ZoteroSource | null, from: string) => {
     if (!src) {
@@ -159,10 +161,45 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
   const run = async () => {
     if (!items || !source) return;
     const toImport = items.filter((i) => !isDup(i));
-    const projects = [...lib.projects];
+    const projects = lib.projects.map((g) => ({ ...g }));
     const themes = [...lib.themes];
+
+    // coleções do Zotero → projetos, preservando a hierarquia.
+    // Reaproveita projetos existentes com o mesmo nome (inclusive os de uma importação anterior "achatada").
+    const colByKey = new Map(colsTree.map((c) => [c.key, c]));
+    const colToProject = new Map<string, string>();
+    const claimed = new Set<string>();
+    let reparented = 0;
+    let createdProjects = 0;
+    const same = (a: string, b: string) => normalize(a) === normalize(b);
+    const resolveCol = (key: string, stack = new Set<string>()): string | undefined => {
+      if (colToProject.has(key)) return colToProject.get(key);
+      const c = colByKey.get(key);
+      if (!c || stack.has(key)) return undefined;
+      stack.add(key);
+      const parentId = c.parentKey ? resolveCol(c.parentKey, stack) : undefined;
+      let g = projects.find((x) => !claimed.has(x.id) && same(x.name, c.name) && (x.parentId || undefined) === parentId);
+      if (!g && parentId) {
+        g = projects.find((x) => !claimed.has(x.id) && same(x.name, c.name) && !x.parentId);
+        if (g) {
+          g.parentId = parentId;
+          reparented++;
+        }
+      }
+      if (!g) {
+        const parentColor = projects.find((x) => x.id === parentId)?.color;
+        g = { id: uid(), name: c.name, description: '', color: parentColor || GROUP_COLORS[projects.length % GROUP_COLORS.length], createdAt: nowIso(), parentId };
+        projects.push(g);
+        createdProjects++;
+      }
+      claimed.add(g.id);
+      colToProject.set(key, g.id);
+      return g.id;
+    };
+    if (collectionsAsProjects) for (const c of colsTree) resolveCol(c.key);
+    const projectsOf = (it: ZoteroItem) => (collectionsAsProjects ? (it.collectionKeys.map((k) => colToProject.get(k)).filter(Boolean) as string[]) : []);
     const ensure = (list: typeof projects, name: string) => {
-      let g = list.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      let g = list.find((x) => same(x.name, name) && !x.parentId) ?? list.find((x) => same(x.name, name));
       if (!g) {
         g = { id: uid(), name, description: '', color: GROUP_COLORS[list.length % GROUP_COLORS.length], createdAt: nowIso() };
         list.push(g);
@@ -187,7 +224,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         url: it.url,
         abstract: it.abstract,
         projectIds: [
-          ...new Set([...(collectionsAsProjects ? it.collections.map((c) => ensure(projects, c)) : []), ...(extraProject.trim() ? [ensure(projects, extraProject.trim())] : [])]),
+          ...new Set([...projectsOf(it), ...(extraProject.trim() ? [ensure(projects, extraProject.trim())] : [])]),
         ],
         themeIds: tagsAsThemes ? it.tags.map((t) => ensure(themes, t)) : [],
       });
@@ -219,15 +256,33 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         missing++;
       }
     }
+    // artigos já existentes: garante que estejam nos projetos das suas coleções
+    const extraMembership = new Map<string, string[]>();
+    for (const it of items.filter(isDup)) {
+      const ex = existingOf(it);
+      const add = [...projectsOf(it), ...(extraProject.trim() ? [ensure(projects, extraProject.trim())] : [])];
+      if (ex && add.length) extraMembership.set(ex.id, [...(extraMembership.get(ex.id) || []), ...add]);
+    }
     update((l: Library) => ({
       ...l,
       projects,
       themes,
-      articles: [...newArticles, ...l.articles.map((a) => (attached.has(a.id) ? { ...a, pdfFile: attached.get(a.id), numPages: undefined, lastPage: 1, maxPage: 0 } : a))],
+      articles: [
+        ...newArticles,
+        ...l.articles.map((a) => {
+          let next = a;
+          if (attached.has(a.id)) next = { ...next, pdfFile: attached.get(a.id), numPages: undefined, lastPage: 1, maxPage: 0 };
+          const add = extraMembership.get(a.id);
+          if (add) next = { ...next, projectIds: [...new Set([...next.projectIds, ...add])] };
+          return next;
+        }),
+      ],
     }));
     setProgress('');
     const parts = [`${newArticles.length} artigos novos importados (${pdfs} com PDF).`];
     if (attached.size) parts.push(`${attached.size} artigos que já estavam na biblioteca receberam o PDF.`);
+    if (createdProjects) parts.push(`${createdProjects} projetos criados.`);
+    if (reparented) parts.push(`${reparented} projetos existentes foram organizados dentro das suas pastas-mãe.`);
     if (missing) parts.push(`${missing} PDFs citados no .rdf não foram encontrados na pasta.`);
     setDone(parts.join(' '));
   };
@@ -236,7 +291,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
   const withPdf = items?.filter((i) => i.pdfPath).length ?? 0;
   const matched = matches.size;
   const toFill = items?.filter((it) => isDup(it) && matches.has(it.ref) && !existingOf(it)?.pdfFile).length ?? 0;
-  const cols = new Set(items?.flatMap((i) => i.collections));
+  const subCount = colsTree.filter((c) => c.parentKey).length;
   const tags = new Set(items?.flatMap((i) => i.tags));
 
   return (
@@ -310,7 +365,8 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
           </ul>
           <label className="check-line">
             <input type="checkbox" checked={collectionsAsProjects} onChange={(e) => setCAP(e.target.checked)} />
-            Transformar coleções do Zotero em projetos ({cols.size})
+            Transformar coleções do Zotero em projetos ({colsTree.length}
+            {subCount ? `, ${subCount} delas dentro de outras — a hierarquia é mantida` : ''})
           </label>
           <label className="check-line">
             <input type="checkbox" checked={tagsAsThemes} onChange={(e) => setTAT(e.target.checked)} />
@@ -344,8 +400,8 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
             <button className="btn ghost" onClick={onClose} disabled={!!progress}>
               Cancelar
             </button>
-            <button className="btn primary" onClick={run} disabled={!!progress || (items.length === dups && toFill === 0)}>
-              {items.length - dups > 0 ? `Importar ${items.length - dups} artigos` : `Anexar ${toFill} PDFs`}
+            <button className="btn primary" onClick={run} disabled={!!progress}>
+              {items.length - dups > 0 ? `Importar ${items.length - dups} artigos` : toFill > 0 ? `Anexar ${toFill} PDFs e atualizar projetos` : 'Atualizar projetos e pastas'}
             </button>
           </div>
         </>

@@ -3,7 +3,15 @@ import { Check, Copy, Plus, X } from 'lucide-react';
 import type { Article, Group } from '../lib/types';
 import { GROUP_COLORS, STATUS_LABEL } from '../lib/types';
 import { navigate, useStore } from '../store';
-import { progressOf, shortAuthors } from '../lib/util';
+import { inlineHtml, normalize, plain, progressOf, shortAuthors } from '../lib/util';
+import { pathLabel, projectTree } from '../lib/groups';
+
+/** Título com itálico/negrito/sobrescrito preservados (ex.: nomes de espécies). */
+export function RichTitle({ text, max }: { text: string; max?: number }) {
+  if (!text) return <>Sem título</>;
+  if (max && plain(text).length > max) return <>{plain(text).slice(0, max) + '…'}</>;
+  return <span dangerouslySetInnerHTML={{ __html: inlineHtml(text) }} />;
+}
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -26,9 +34,9 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   );
 }
 
-export function GroupChip({ group, onRemove, small }: { group: Group; onRemove?: () => void; small?: boolean }) {
+export function GroupChip({ group, onRemove, small, title }: { group: Group; onRemove?: () => void; small?: boolean; title?: string }) {
   return (
-    <span className={'chip' + (small ? ' sm' : '')} style={{ '--c': group.color } as React.CSSProperties}>
+    <span className={'chip' + (small ? ' sm' : '')} style={{ '--c': group.color } as React.CSSProperties} title={title}>
       {group.name}
       {onRemove && (
         <button onClick={onRemove} aria-label={`Remover ${group.name}`}>
@@ -68,7 +76,10 @@ export function GroupPicker({ kind, value, onChange }: { kind: 'projects' | 'the
     return () => document.removeEventListener('mousedown', h);
   }, []);
   const selected = value.map((id) => groups.find((g) => g.id === id)).filter(Boolean) as Group[];
-  const options = groups.filter((g) => !value.includes(g.id) && g.name.toLowerCase().includes(q.toLowerCase()));
+  const isProj = kind === 'projects';
+  const label = (g: Group) => (isProj ? pathLabel(groups, g.id) : g.name);
+  const ordered = isProj ? projectTree(groups).map((x) => x.g) : [...groups].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const options = ordered.filter((g) => !value.includes(g.id) && normalize(label(g)).includes(normalize(q)));
   const exact = groups.some((g) => g.name.toLowerCase() === q.trim().toLowerCase());
   const create = () => {
     const g = addGroup(kind, { name: q.trim(), description: '', color: GROUP_COLORS[groups.length % GROUP_COLORS.length] });
@@ -78,7 +89,7 @@ export function GroupPicker({ kind, value, onChange }: { kind: 'projects' | 'the
   return (
     <div className="picker" ref={ref}>
       {selected.map((g) => (
-        <GroupChip key={g.id} group={g} onRemove={() => onChange(value.filter((x) => x !== g.id))} />
+        <GroupChip key={g.id} group={g} title={label(g)} onRemove={() => onChange(value.filter((x) => x !== g.id))} />
       ))}
       <div className="picker-add">
         <button className="chip add" onClick={() => setOpen((o) => !o)}>
@@ -114,7 +125,7 @@ export function GroupPicker({ kind, value, onChange }: { kind: 'projects' | 'the
                   }}
                 >
                   <span className="dot" style={{ background: g.color }} />
-                  {g.name}
+                  {label(g)}
                 </button>
               ))}
               {q.trim() && !exact && (
@@ -165,7 +176,7 @@ export function Cover({ article, size = 'md' }: { article: Article; size?: 'sm' 
   const { lib } = useStore();
   const g = lib.themes.find((t) => article.themeIds.includes(t.id)) || lib.projects.find((p) => article.projectIds.includes(p.id));
   const color = g?.color || '#1F8A7A';
-  const letters = (article.journal || article.title || '?')
+  const letters = (article.journal || plain(article.title) || '?')
     .split(/\s+/)
     .filter((w) => /^[A-Za-zÀ-ú]/.test(w) && w.length > 2)
     .slice(0, 2)
@@ -178,13 +189,41 @@ export function Cover({ article, size = 'md' }: { article: Article; size?: 'sm' 
   );
 }
 
-export function ArticleRow({ article, extra }: { article: Article; extra?: ReactNode }) {
+export function ArticleRow({
+  article,
+  extra,
+  selected,
+  onSelect,
+}: {
+  article: Article;
+  extra?: ReactNode;
+  selected?: boolean;
+  onSelect?: (on: boolean) => void;
+}) {
   const p = progressOf(article);
   return (
-    <div className="article-row" onClick={() => navigate(`artigo/${article.id}`)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && navigate(`artigo/${article.id}`)}>
+    <div
+      className={'article-row' + (selected ? ' selected' : '')}
+      onClick={() => navigate(`artigo/${article.id}`)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && navigate(`artigo/${article.id}`)}
+    >
+      {onSelect && (
+        <input
+          type="checkbox"
+          className="row-check"
+          checked={!!selected}
+          aria-label="Selecionar artigo"
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => onSelect(e.target.checked)}
+        />
+      )}
       <Cover article={article} size="sm" />
       <div className="article-row-main">
-        <div className="article-row-title">{article.title || 'Sem título'}</div>
+        <div className="article-row-title">
+          <RichTitle text={article.title} />
+        </div>
         <div className="meta">
           {shortAuthors(article.authors)} · {article.year || 's.d.'}
           {article.journal && <> · <i>{article.journal}</i></>}
@@ -254,4 +293,31 @@ export function Highlight({ text, query }: { text: string; query: string }) {
   }
   out.push(text.slice(i));
   return <>{out}</>;
+}
+
+/** Lista suspensa de projetos em árvore (com recuo para subprojetos). */
+export function ProjectSelect({
+  value,
+  onChange,
+  allLabel = 'Todos os projetos',
+  exclude,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  allLabel?: string;
+  exclude?: Set<string>;
+}) {
+  const { lib } = useStore();
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Projeto">
+      <option value="">{allLabel}</option>
+      {projectTree(lib.projects)
+        .filter(({ g }) => !exclude?.has(g.id))
+        .map(({ g, depth }) => (
+          <option key={g.id} value={g.id}>
+            {'\u00A0\u00A0\u00A0'.repeat(depth) + (depth ? '└ ' : '') + g.name}
+          </option>
+        ))}
+    </select>
+  );
 }
