@@ -109,15 +109,30 @@ export function parseZoteroRdf(xml: string): ZoteroItem[] {
     let pdfPath: string | undefined;
     const attachmentIds: string[] = [];
     for (const l of kids(el, NS.link, 'link')) {
-      const ref = resource(l);
+      // o anexo pode vir por referência (<link:link rdf:resource="#item_1"/>) ou embutido (<link:link><z:Attachment …>)
+      const inner = l.firstElementChild ?? undefined;
+      const ref = inner ? about(inner) : resource(l);
       const num = ref.match(/item_(\d+)/)?.[1];
       if (num) attachmentIds.push(num);
-      const att = byAbout.get(ref);
+      const att = inner ?? byAbout.get(ref);
       if (!att || pdfPath) continue;
       const type = txt(att, NS.link, 'type');
       const res = resource(kid(att, NS.rdf, 'resource'));
       if (res && (type === 'application/pdf' || res.toLowerCase().endsWith('.pdf'))) {
         pdfPath = safeDecode(res.replace(/^file:\/\//, ''));
+      }
+    }
+
+    // último recurso: qualquer anexo PDF descrito dentro do próprio item
+    if (!pdfPath) {
+      for (const att of Array.from(el.getElementsByTagNameNS(NS.z, 'Attachment'))) {
+        const res = resource(kid(att, NS.rdf, 'resource'));
+        const num = about(att).match(/item_(\d+)/)?.[1];
+        if (num && !attachmentIds.includes(num)) attachmentIds.push(num);
+        if (res && (txt(att, NS.link, 'type') === 'application/pdf' || res.toLowerCase().endsWith('.pdf'))) {
+          pdfPath = safeDecode(res.replace(/^file:\/\//, ''));
+          break;
+        }
       }
     }
 
