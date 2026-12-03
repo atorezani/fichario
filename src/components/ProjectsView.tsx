@@ -60,7 +60,7 @@ export default function ProjectsView() {
     const all = descendants(projects, id);
     const direct = lib.articles.filter((a) => a.projectIds.includes(id));
     const total = lib.articles.filter((a) => a.projectIds.some((p) => all.has(p)));
-    const read = total.filter((a) => a.status === 'lido').length;
+    const read = total.filter((a) => a.status === 'concluido').length;
     return { direct: direct.length, total: total.length, read };
   };
 
@@ -110,7 +110,7 @@ export default function ProjectsView() {
                 <span className="muted small tree-count">
                   {hasKids ? `${st.direct} aqui · ${st.total} no total` : `${st.direct} artigo${st.direct !== 1 ? 's' : ''}`}
                 </span>
-                <div className="tree-progress" title={`${st.read} de ${st.total} lidos`}>
+                <div className="tree-progress" title={`${st.read} de ${st.total} concluídos`}>
                   <ProgressBar value={st.total ? st.read / st.total : 0} />
                 </div>
                 <div className="tree-actions">

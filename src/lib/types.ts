@@ -67,12 +67,17 @@ export const CHECKLIST_FIELDS = [
 export type FichamentoKey = (typeof FICHAMENTO_FIELDS)[number]['key'];
 export type ChecklistKey = (typeof CHECKLIST_FIELDS)[number]['key'];
 
-export type Status = 'para-ler' | 'lendo' | 'lido';
+/** Etapas de leitura: nada avança sozinho — só você muda a etapa. */
+export type Status = 'para-ler' | 'triagem' | 'leitura' | 'critica' | 'concluido' | 'descartado';
 export const STATUS_LABEL: Record<Status, string> = {
   'para-ler': 'Para ler',
-  lendo: 'Lendo',
-  lido: 'Lido',
+  triagem: 'Triagem',
+  leitura: 'Leitura completa',
+  critica: 'Leitura crítica',
+  concluido: 'Concluído',
+  descartado: 'Descartado',
 };
+export const STAGE_ORDER: Status[] = ['para-ler', 'triagem', 'leitura', 'critica', 'concluido'];
 
 export interface Article {
   id: string;
@@ -97,6 +102,13 @@ export interface Article {
   numPages?: number;
   lastPage?: number;
   maxPage?: number;
+  /** páginas que ficaram na tela tempo suficiente para contar como lidas */
+  readPages?: number[];
+  /** última página do texto principal (as referências ficam fora da conta) */
+  textEndPage?: number;
+  textEndSource?: 'auto' | 'manual' | 'none';
+  /** tempo ativo no leitor, em segundos */
+  readingSeconds?: number;
   fichamento: Partial<Record<FichamentoKey, string>>;
   checklist: Partial<Record<ChecklistKey, string>>;
   notes: Note[];

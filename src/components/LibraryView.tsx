@@ -122,7 +122,7 @@ export default function LibraryView({ route, onAdd }: { route: Route; onAdd: (pr
             ))}
         </select>
         <select value={status} onChange={(e) => setParam('status', e.target.value)} aria-label="Status">
-          <option value="">Qualquer status</option>
+          <option value="">Qualquer etapa</option>
           {Object.entries(STATUS_LABEL).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
@@ -295,11 +295,11 @@ function BulkBar({
         onChange={(e) => {
           const st = e.target.value as Status;
           if (!st) return;
-          updateArticles(ids, (a) => ({ status: st, ...(st === 'lido' && !a.revisit ? { revisit: nextRevisit(a) } : {}) }));
-          done(`Status alterado para “${STATUS_LABEL[st]}”`);
+          updateArticles(ids, (a) => ({ status: st, ...(st === 'concluido' && !a.revisit ? { revisit: nextRevisit(a) } : {}) }));
+          done(`Etapa alterada para “${STATUS_LABEL[st]}”`);
         }}
       >
-        <option value="">Status…</option>
+        <option value="">Etapa…</option>
         {Object.entries(STATUS_LABEL).map(([k, v]) => (
           <option key={k} value={k}>
             {v}

@@ -271,7 +271,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         ...newArticles,
         ...l.articles.map((a) => {
           let next = a;
-          if (attached.has(a.id)) next = { ...next, pdfFile: attached.get(a.id), numPages: undefined, lastPage: 1, maxPage: 0 };
+          if (attached.has(a.id)) next = { ...next, pdfFile: attached.get(a.id), numPages: undefined, lastPage: 1, maxPage: 0, readPages: [], textEndPage: undefined, textEndSource: undefined, readingSeconds: 0 };
           const add = extraMembership.get(a.id);
           if (add) next = { ...next, projectIds: [...new Set([...next.projectIds, ...add])] };
           return next;

@@ -114,10 +114,27 @@ export function suggestRelated(lib: Library, article: Article, limit = 6) {
     .slice(0, limit);
 }
 
+/** Páginas do texto principal (sem as referências). */
+export const textPages = (a: Article) => a.textEndPage || a.numPages || 0;
+
+/** Páginas do texto principal efetivamente lidas. */
+export const readTextPages = (a: Article) => {
+  const n = textPages(a);
+  return new Set((a.readPages || []).filter((p) => p >= 1 && p <= n)).size;
+};
+
+/** Fração do texto lida — só conta páginas que ficaram na tela tempo suficiente. Nunca vira 100% sozinha por causa do status. */
 export function progressOf(a: Article) {
-  if (a.status === 'lido') return 1;
-  if (!a.numPages || !a.maxPage) return 0;
-  return Math.min(1, a.maxPage / a.numPages);
+  const n = textPages(a);
+  return n ? Math.min(1, readTextPages(a) / n) : 0;
+}
+
+export function formatDuration(sec?: number) {
+  const s = Math.round(sec || 0);
+  if (s < 60) return s ? `${s} s` : '0 min';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 }
 
 export function fichamentoCompletion(a: Article) {

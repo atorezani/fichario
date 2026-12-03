@@ -233,7 +233,7 @@ export function ArticleRow({
       <div className="article-row-side">
         {extra}
         <span className={`status ${article.status}`}>{STATUS_LABEL[article.status]}</span>
-        <div className="row-progress">
+        <div className="row-progress" title="Texto lido (páginas que ficaram na tela tempo suficiente)">
           <ProgressBar value={p} />
           <span>{Math.round(p * 100)}%</span>
         </div>

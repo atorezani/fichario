@@ -1,14 +1,52 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pdfjs } from '../lib/pdf';
 import 'pdfjs-dist/web/pdf_viewer.css';
-import { MessageSquare, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Clock, MessageSquare, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Article, Category, Highlight, Rect } from '../lib/types';
 import { CATEGORIES, categoryInfo } from '../lib/types';
 import { readPdf } from '../lib/storage';
-import { nowIso, uid } from '../lib/util';
+import { formatDuration, nowIso, progressOf, readTextPages, textPages, uid } from '../lib/util';
 import { useStore } from '../store';
 
 type PDFDoc = import('pdfjs-dist').PDFDocumentProxy;
+
+/** Segundos que uma página precisa ficar na tela para contar como lida. */
+export const READ_SECONDS = 20;
+/** Sem rolar, clicar ou digitar por este tempo, a contagem pausa. */
+const IDLE_MS = 3 * 60 * 1000;
+
+const REF_WORDS = /^(\d+\.?\s*)?(references?(and notes| cited)?|literature ?cited|bibliography|works ?cited|refer[êe]ncias( ?bibliogr[áa]ficas)?|referencias( ?bibliogr[áa]ficas)?|bibliografia)\s*:?$/i;
+const isRefHeading = (t: string) => {
+  const s = t.trim();
+  return s.length > 0 && s.length < 40 && (REF_WORDS.test(s) || REF_WORDS.test(s.replace(/\s+/g, '')));
+};
+
+/** Procura o título da seção de referências; devolve a última página do texto principal. */
+async function detectTextEnd(d: PDFDoc): Promise<number | null> {
+  const n = d.numPages;
+  if (n < 3) return null;
+  for (let i = Math.max(2, Math.floor(n * 0.4)); i <= n; i++) {
+    const page = await d.getPage(i);
+    const h = page.getViewport({ scale: 1 }).height;
+    const tc = await page.getTextContent();
+    let line = '';
+    let lineY = 0;
+    for (const it of tc.items) {
+      if (!('str' in it)) continue;
+      if (!line) lineY = it.transform[5];
+      line += it.str;
+      if (it.hasEOL || isRefHeading(it.str)) {
+        if (isRefHeading(line) || isRefHeading(it.str)) {
+          const y = isRefHeading(it.str) ? it.transform[5] : lineY;
+          // título no topo da página → o texto terminou na página anterior
+          return y > h * 0.85 && i > 1 ? i - 1 : i;
+        }
+        line = '';
+      }
+    }
+  }
+  return null;
+}
 
 interface Pending {
   rects: Rect[];
@@ -47,7 +85,11 @@ export default function PdfViewer({ article }: { article: Article }) {
         if (cancelled) return;
         setPageSizes(sizes);
         setDoc(d);
-        updateArticle(article.id, (a) => ({ numPages: d.numPages, status: a.status === 'para-ler' ? 'lendo' : a.status }), false);
+        updateArticle(article.id, { numPages: d.numPages }, false);
+        if (!article.textEndSource) {
+          const end = await detectTextEnd(d).catch(() => null);
+          if (!cancelled) updateArticle(article.id, end ? { textEndPage: end, textEndSource: 'auto' } : { textEndPage: undefined, textEndSource: 'none' }, false);
+        }
       } catch (e) {
         console.error(e);
         if (!cancelled) setError('Não consegui abrir o PDF. Verifique se o arquivo ainda está na pasta “pdfs” da biblioteca.');
@@ -80,21 +122,94 @@ export default function PdfViewer({ article }: { article: Article }) {
     pages.forEach((el) => {
       if (el.offsetTop <= mid) p = Number(el.dataset.page);
     });
+    lastActivity.current = Date.now();
     if (p !== current) {
       setCurrent(p);
       window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => {
-        updateArticle(
-          article.id,
-          (a) => ({
-            lastPage: p,
-            maxPage: Math.max(a.maxPage || 0, p),
-            status: a.status === 'para-ler' ? 'lendo' : a.status,
-          }),
-          false,
-        );
-      }, 600);
+      saveTimer.current = window.setTimeout(() => updateArticle(article.id, { lastPage: p }, false), 600);
     }
+  };
+
+  /* ---------- páginas lidas por tempo de tela ---------- */
+  const lastActivity = useRef(Date.now());
+  const dwell = useRef(new Map<number, number>());
+  const readSet = useRef(new Set<number>(article.readPages || []));
+  const pendingSecs = useRef(0);
+  const pendingPages = useRef(new Set<number>());
+  const [ticking, setTicking] = useState(false);
+  useEffect(() => {
+    readSet.current = new Set(article.readPages || []);
+  }, [article.readPages]);
+
+  const flush = useCallback(() => {
+    const secs = pendingSecs.current;
+    const pages = [...pendingPages.current];
+    if (!secs && !pages.length) return;
+    pendingSecs.current = 0;
+    pendingPages.current.clear();
+    updateArticle(
+      article.id,
+      (a) => ({
+        readingSeconds: (a.readingSeconds || 0) + secs,
+        ...(pages.length ? { readPages: [...new Set([...(a.readPages || []), ...pages])].sort((x, y) => x - y) } : {}),
+      }),
+      false,
+    );
+  }, [article.id, updateArticle]);
+
+  useEffect(() => {
+    if (!doc) return;
+    const mark = () => (lastActivity.current = Date.now());
+    const sc = scroller.current;
+    sc?.addEventListener('mousemove', mark);
+    sc?.addEventListener('wheel', mark, { passive: true });
+    window.addEventListener('keydown', mark);
+    window.addEventListener('focus', mark);
+    let sinceFlush = 0;
+    const timer = window.setInterval(() => {
+      const active = document.visibilityState === 'visible' && document.hasFocus() && Date.now() - lastActivity.current < IDLE_MS;
+      setTicking(active);
+      if (!active || !sc) return;
+      pendingSecs.current += 1;
+      const view = sc.getBoundingClientRect();
+      sc.querySelectorAll<HTMLElement>('[data-page]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const visible = Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top);
+        // a página precisa ocupar boa parte da tela (ou estar quase toda visível)
+        if (visible < 0.5 * Math.min(r.height, view.height)) return;
+        const n = Number(el.dataset.page);
+        const t = (dwell.current.get(n) || 0) + 1;
+        dwell.current.set(n, t);
+        if (t >= READ_SECONDS && !readSet.current.has(n)) {
+          readSet.current.add(n);
+          pendingPages.current.add(n);
+          sinceFlush = 99;
+        }
+      });
+      if (++sinceFlush >= 15) {
+        sinceFlush = 0;
+        flush();
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+      sc?.removeEventListener('mousemove', mark);
+      sc?.removeEventListener('wheel', mark);
+      window.removeEventListener('keydown', mark);
+      window.removeEventListener('focus', mark);
+      flush();
+    };
+  }, [doc, flush]);
+
+  const togglePage = (n: number) => {
+    const isRead = readSet.current.has(n);
+    if (isRead) dwell.current.set(n, 0);
+    updateArticle(article.id, (a) => {
+      const set = new Set(a.readPages || []);
+      if (isRead) set.delete(n);
+      else set.add(n);
+      return { readPages: [...set].sort((x, y) => x - y) };
+    }, false);
   };
 
   const scrollToPage = useCallback((page: number, yFrac = 0, behavior: ScrollBehavior = 'smooth') => {
@@ -223,6 +338,17 @@ export default function PdfViewer({ article }: { article: Article }) {
       </div>
 
       <aside className="reader-side">
+        {doc && (
+          <ReadingPanel
+            article={article}
+            numPages={doc.numPages}
+            current={current}
+            ticking={ticking}
+            onToggle={togglePage}
+            onGo={(n) => scrollToPage(n)}
+            onTextEnd={(n) => updateArticle(article.id, { textEndPage: n, textEndSource: 'manual' }, false)}
+          />
+        )}
         <div className="reader-side-head">
           <h3>Marcações ({article.highlights.length})</h3>
           <select value={filter} onChange={(e) => setFilter(e.target.value as Category | 'todas')}>
@@ -392,6 +518,75 @@ function HighlightCard({ h, onGo, onChange, onDelete }: { h: Highlight; onGo: ()
           onBlur={() => setEditing(false)}
         />
       )}
+    </div>
+  );
+}
+
+function ReadingPanel({
+  article,
+  numPages,
+  current,
+  ticking,
+  onToggle,
+  onGo,
+  onTextEnd,
+}: {
+  article: Article;
+  numPages: number;
+  current: number;
+  ticking: boolean;
+  onToggle: (n: number) => void;
+  onGo: (n: number) => void;
+  onTextEnd: (n: number) => void;
+}) {
+  const read = new Set(article.readPages || []);
+  const end = textPages(article) || numPages;
+  const pct = Math.round(progressOf(article) * 100);
+  return (
+    <div className="reading-panel">
+      <div className="reading-head">
+        <h3>Leitura</h3>
+        <span className={'reading-live' + (ticking ? ' on' : '')} title={ticking ? 'Contando o tempo de leitura' : 'Pausado (sem atividade ou janela fora de foco)'}>
+          <Clock size={12} /> {formatDuration(article.readingSeconds)}
+        </span>
+      </div>
+      <div className="reading-stat">
+        <b>{pct}%</b> do texto lido · {readTextPages(article)} de {end} páginas
+      </div>
+      <div className="page-map" role="group" aria-label="Mapa de páginas">
+        {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => {
+          const isRef = n > end;
+          return (
+            <button
+              key={n}
+              className={'pm' + (read.has(n) ? ' read' : '') + (n === current ? ' cur' : '') + (isRef ? ' ref' : '')}
+              onClick={(e) => (e.altKey || e.shiftKey ? onToggle(n) : onGo(n))}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onToggle(n);
+              }}
+              title={`p. ${n}${isRef ? ' (referências/anexos — fora da conta)' : ''} — ${read.has(n) ? 'lida' : 'não lida'}. Clique para ir; botão direito para marcar/desmarcar.`}
+            >
+              {n}
+            </button>
+          );
+        })}
+      </div>
+      <label className="text-end">
+        O texto vai até a página
+        <select value={end} onChange={(e) => onTextEnd(Number(e.target.value))}>
+          {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="hint">
+        {article.textEndSource === 'auto' && 'Referências detectadas automaticamente; ajuste se precisar. '}
+        {article.textEndSource === 'none' && 'Não encontrei a seção de referências; ajuste se o PDF tiver referências ou anexos. '}
+        Uma página conta como lida depois de {READ_SECONDS} s na tela com você ativa. Botão direito numa página marca ou desmarca à mão.
+      </p>
     </div>
   );
 }

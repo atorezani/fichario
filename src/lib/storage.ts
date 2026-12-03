@@ -73,7 +73,15 @@ export async function loadLibrary(): Promise<Library> {
     return lib;
   }
   const parsed = JSON.parse(txt);
-  return { ...emptyLibrary(), ...parsed, settings: { ...emptyLibrary().settings, ...(parsed.settings || {}) } };
+  const lib: Library = { ...emptyLibrary(), ...parsed, settings: { ...emptyLibrary().settings, ...(parsed.settings || {}) } };
+  // versões antigas: "Lendo" era marcado só por abrir o PDF e "Lido" era manual
+  lib.articles = lib.articles.map((a) => {
+    const st = a.status as string;
+    if (st === 'lendo') return { ...a, status: 'para-ler' };
+    if (st === 'lido') return { ...a, status: 'concluido' };
+    return a;
+  });
+  return lib;
 }
 
 let lastBackupDay = '';

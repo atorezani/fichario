@@ -38,7 +38,7 @@ export default function GroupsView({ kind }: { kind: 'projects' | 'themes' }) {
       <div className="group-grid">
         {groups.map((g) => {
           const arts = lib.articles.filter((a) => a[field].includes(g.id));
-          const read = arts.filter((a) => a.status === 'lido').length;
+          const read = arts.filter((a) => a.status === 'concluido').length;
           const fich = arts.length ? arts.reduce((s, a) => s + fichamentoCompletion(a), 0) / arts.length : 0;
           const hl = arts.reduce((s, a) => s + a.highlights.length, 0);
           return (
@@ -68,7 +68,7 @@ export default function GroupsView({ kind }: { kind: 'projects' | 'themes' }) {
                   <b>{arts.length}</b> artigos
                 </span>
                 <span>
-                  <b>{read}</b> lidos
+                  <b>{read}</b> concluídos
                 </span>
                 <span>
                   <b>{hl}</b> marcações

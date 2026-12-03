@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, ExternalLink, FileUp, Link2, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Circle, Clock, XCircle, ExternalLink, FileUp, Link2, Plus, Star, Trash2 } from 'lucide-react';
 import PdfViewer from './PdfViewer';
 import { ArticleChips, AutoText, CopyButton, Cover, Empty, GroupPicker, ProgressRing, RichTitle } from './ui';
 import MetadataForm, { fromDraft, toDraft } from './MetadataForm';
 import type { Article, Category, Note, Status } from '../lib/types';
-import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, STATUS_LABEL, categoryInfo } from '../lib/types';
+import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, STAGE_ORDER, STATUS_LABEL, categoryInfo } from '../lib/types';
 import { abnt, apa, bibtex, copyRich, fetchByDoi } from '../lib/citation';
 import { savePdf } from '../lib/storage';
-import { findAccessions, fichamentoCompletion, formatDate, nowIso, plain, progressOf, shortAuthors, suggestRelated, uid } from '../lib/util';
+import { findAccessions, fichamentoCompletion, formatDate, formatDuration, nowIso, plain, progressOf, readTextPages, shortAuthors, suggestRelated, textPages, uid } from '../lib/util';
+import { STAGE_INFO, confirmStage, criteriaFor, nextStage } from '../lib/stages';
 import { nextRevisit } from '../lib/srs';
 import { navigate, useStore } from '../store';
 
@@ -41,8 +42,10 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
     conexoes: lib.connections.filter((c) => c.from === id || c.to === id).length,
   };
 
-  const setStatus = (status: Status) =>
-    updateArticle(id, (a) => ({ status, ...(status === 'lido' && !a.revisit ? { revisit: nextRevisit(a) } : {}) }));
+  const setStatus = (status: Status) => {
+    if (!confirmStage(article, status, counts.perguntas)) return;
+    updateArticle(id, (a) => ({ status, ...(status === 'concluido' && !a.revisit ? { revisit: nextRevisit(a) } : {}) }));
+  };
 
   return (
     <div className={'article-view' + (active === 'pdf' ? ' reading' : '')}>
@@ -71,7 +74,7 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
             {active !== 'pdf' && <ArticleChips article={article} limit={8} />}
           </div>
           <div className="article-head-side">
-            <select className={`status-select ${article.status}`} value={article.status} onChange={(e) => setStatus(e.target.value as Status)} aria-label="Status de leitura">
+            <select className={`status-select ${article.status}`} value={article.status} onChange={(e) => setStatus(e.target.value as Status)} aria-label="Etapa de leitura">
               {Object.entries(STATUS_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -106,7 +109,7 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
       </div>
 
       <div className="article-body">
-        {active === 'fichamento' && <Fichamento article={article} />}
+        {active === 'fichamento' && <Fichamento article={article} setStatus={setStatus} questionCount={counts.perguntas} />}
         {active === 'pdf' && (article.pdfFile ? <PdfViewer article={article} /> : <AttachPdf article={article} />)}
         {active === 'checklist' && <Checklist article={article} />}
         {active === 'marcacoes' && <Marcacoes article={article} />}
@@ -119,7 +122,7 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
   );
 }
 
-function Fichamento({ article }: { article: Article }) {
+function Fichamento({ article, setStatus, questionCount }: { article: Article; setStatus: (s: Status) => void; questionCount: number }) {
   const { updateArticle } = useStore();
   const pct = fichamentoCompletion(article);
   return (
@@ -140,30 +143,89 @@ function Fichamento({ article }: { article: Article }) {
           </label>
         ))}
       </div>
-      <SideSummary article={article} />
+      <SideSummary article={article} setStatus={setStatus} questionCount={questionCount} />
     </div>
   );
 }
 
-function SideSummary({ article }: { article: Article }) {
+function StageCard({ article, setStatus, questionCount }: { article: Article; setStatus: (s: Status) => void; questionCount: number }) {
+  const cur = article.status;
+  const idx = STAGE_ORDER.indexOf(cur);
+  const next = nextStage(cur);
+  const crit = criteriaFor(cur, article, questionCount);
+  const n = textPages(article);
+  return (
+    <div className="card stage-card">
+      <div className="card-head">
+        <h3>Etapa de leitura</h3>
+      </div>
+      {cur === 'descartado' ? (
+        <div className="stage-discarded">
+          <XCircle size={16} /> Descartado
+          <button className="link" onClick={() => setStatus('para-ler')}>
+            Voltar para “Para ler”
+          </button>
+        </div>
+      ) : (
+        <ol className="stepper">
+          {STAGE_ORDER.map((s, i) => (
+            <li key={s} className={i < idx ? 'done' : i === idx ? 'cur' : ''}>
+              <button onClick={() => s !== cur && setStatus(s)} title={STAGE_INFO[s].desc}>
+                <span className="dot">{i < idx ? <Check size={11} /> : i + 1}</span>
+                {STAGE_INFO[s].short}
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {cur !== 'descartado' && <p className="small muted stage-desc">{STAGE_INFO[cur].desc}</p>}
+      {crit.length > 0 && (
+        <ul className="criteria">
+          {crit.map((c) => (
+            <li key={c.label} className={c.ok ? 'ok' : ''}>
+              {c.ok ? <Check size={14} /> : <Circle size={14} />} {c.label}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="stage-actions">
+        {next && cur !== 'descartado' && (
+          <button className="btn primary sm" onClick={() => setStatus(next)}>
+            Avançar para {STAGE_INFO[next].short}
+          </button>
+        )}
+        {(cur === 'para-ler' || cur === 'triagem') && (
+          <button className="btn sm" onClick={() => setStatus('descartado')}>
+            Descartar
+          </button>
+        )}
+      </div>
+      <div className="indicators">
+        <div>
+          <ProgressRing value={progressOf(article)} />
+          <span className="small muted">Texto lido{n ? ` · ${readTextPages(article)}/${n} p.` : ''}</span>
+        </div>
+        <div>
+          <ProgressRing value={fichamentoCompletion(article)} />
+          <span className="small muted">Fichamento</span>
+        </div>
+      </div>
+      <div className="indicator-line small muted">
+        <span>{article.highlights.length} marcações</span>
+        <span>{questionCount} perguntas</span>
+        <span>
+          <Clock size={12} /> {formatDuration(article.readingSeconds)} de leitura
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function SideSummary({ article, setStatus, questionCount }: { article: Article; setStatus: (s: Status) => void; questionCount: number }) {
   const { updateArticle } = useStore();
   return (
     <div className="side-stack">
-      <div className="card">
-        <div className="card-head">
-          <h3>Progresso</h3>
-        </div>
-        <div className="progress-pair">
-          <div>
-            <ProgressRing value={progressOf(article)} />
-            <span className="small muted">Leitura{article.numPages ? ` · ${article.maxPage || 0}/${article.numPages} p.` : ''}</span>
-          </div>
-          <div>
-            <ProgressRing value={fichamentoCompletion(article)} />
-            <span className="small muted">Fichamento</span>
-          </div>
-        </div>
-      </div>
+      <StageCard article={article} setStatus={setStatus} questionCount={questionCount} />
       <div className="card">
         <div className="card-head">
           <h3>Organização</h3>
@@ -204,7 +266,7 @@ function AttachPdf({ article }: { article: Article }) {
               setBusy(true);
               const name = `${article.id}.pdf`;
               await savePdf(name, f);
-              updateArticle(article.id, { pdfFile: name, numPages: undefined, lastPage: 1, maxPage: 0 });
+              updateArticle(article.id, { pdfFile: name, numPages: undefined, lastPage: 1, maxPage: 0, readPages: [], textEndPage: undefined, textEndSource: undefined, readingSeconds: 0 });
               setBusy(false);
             }}
           />

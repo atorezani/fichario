@@ -1,8 +1,9 @@
 import { BookOpen, CalendarCheck, Highlighter, NotebookPen, Plus, Check } from 'lucide-react';
 import { ArticleRow, Cover, Empty, GroupChip, ProgressBar, ProgressRing, RichTitle } from './ui';
-import { categoryInfo } from '../lib/types';
+import { STATUS_LABEL, categoryInfo } from '../lib/types';
+import { isActiveStage } from '../lib/stages';
 import { isDue, nextRevisit } from '../lib/srs';
-import { progressOf, shortAuthors, timeAgo, today } from '../lib/util';
+import { progressOf, readTextPages, shortAuthors, textPages, timeAgo, today } from '../lib/util';
 import { navigate, useStore } from '../store';
 import { inProject } from '../lib/groups';
 
@@ -17,7 +18,7 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
   const totalToday = reviewedToday + dueQuestions.length + dueArticles.length;
 
   const reading = articles
-    .filter((a) => a.status === 'lendo')
+    .filter((a) => a.status !== 'concluido' && a.status !== 'descartado' && (isActiveStage(a.status) || (a.readPages?.length || 0) > 0))
     .sort((a, b) => (b.openedAt || b.updatedAt).localeCompare(a.openedAt || a.updatedAt))[0];
   const recent = [...articles].sort((a, b) => (b.openedAt || b.createdAt).localeCompare(a.openedAt || a.createdAt)).slice(0, 4);
   const recentAnn = [
@@ -88,8 +89,8 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
           <section>
             <div className="section-head">
               <h2>Continue lendo</h2>
-              <button className="link" onClick={() => navigate('biblioteca?status=lendo')}>
-                Ver todos em leitura →
+              <button className="link" onClick={() => navigate('biblioteca?status=leitura')}>
+                Ver todos em leitura completa →
               </button>
             </div>
             <div className="card continue" onClick={() => navigate(`artigo/${reading.id}/pdf`)} role="button">
@@ -106,7 +107,7 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
                 <div className="row-progress wide">
                   <ProgressBar value={progressOf(reading)} />
                   <span className="muted small">
-                    {reading.numPages ? `Lido: ${reading.maxPage || 0} de ${reading.numPages} páginas` : 'Sem PDF'}
+                    {reading.numPages ? `${STATUS_LABEL[reading.status]} · texto lido: ${readTextPages(reading)} de ${textPages(reading)} páginas` : `${STATUS_LABEL[reading.status]} · sem PDF`}
                   </span>
                 </div>
               </div>
