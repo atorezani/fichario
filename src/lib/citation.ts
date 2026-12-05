@@ -70,6 +70,13 @@ export async function fetchByDoi(input: string): Promise<Metadata> {
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Citação no texto, ABNT NBR 10520:2023 — ex.: (Silva; Souza, 2020) ou (Silva et al., 2020). */
+export function inTextCite(a: Pick<Article, 'authors' | 'year'>) {
+  const fam = a.authors.map((x) => x.family).filter(Boolean);
+  const who = !fam.length ? 'Autor' : fam.length > 3 ? `${fam[0]} et al.` : fam.join('; ');
+  return `(${who}, ${a.year || 's.d.'})`;
+}
+
 /* ---------------- ABNT NBR 6023:2018 ---------------- */
 
 function abntAuthors(authors: Author[]) {

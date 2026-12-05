@@ -2298,3 +2298,63 @@ blockquote {
   align-items: center;
   gap: 4px;
 }
+
+/* ---------- fichamento em grupos ---------- */
+.fich-group {
+  border-radius: 12px;
+  padding: 16px 16px 2px;
+  margin: 0 0 16px;
+  border: 1px solid var(--border);
+  background: #fbfdfc;
+}
+.fich-group.citar {
+  border: 1.5px solid #9fd3c8;
+  background: var(--accent-soft);
+}
+.fich-group.voce {
+  background: var(--blue-soft);
+  border-color: #c6d8ec;
+}
+.fich-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fich-group-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.fich-group.citar .fich-group-head h3 {
+  color: var(--accent-strong);
+}
+.fich-group-desc {
+  margin: 4px 0 14px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.cite-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-strong);
+  background: #fff;
+  border: 1px solid #9fd3c8;
+  padding: 2px 9px;
+  border-radius: 20px;
+}
+.fich-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.fich-label label {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--sidebar);
+}
+.fich-group textarea {
+  background: #fff;
+}

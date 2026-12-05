@@ -6,7 +6,7 @@ export const STAGE_INFO: Record<Status, { short: string; desc: string }> = {
   'para-ler': { short: 'Para ler', desc: 'Ainda não começou.' },
   triagem: { short: 'Triagem', desc: 'Título, resumo, figuras e conclusões: vale a pena ler a fundo?' },
   leitura: { short: 'Leitura completa', desc: 'Ler o texto inteiro e entender métodos e resultados.' },
-  critica: { short: 'Leitura crítica', desc: 'Avaliar, questionar e registrar: fichamento, checklist e perguntas.' },
+  critica: { short: 'Leitura crítica', desc: 'Avaliar, questionar e registrar: fichamento, ficha metodológica e perguntas.' },
   concluido: { short: 'Concluído', desc: 'Leitura terminada. O artigo entra nas revisitas periódicas.' },
   descartado: { short: 'Descartado', desc: 'Não é relevante agora (descartado na triagem).' },
 };
@@ -30,7 +30,7 @@ export function criteriaFor(stage: Status, a: Article, questionCount: number): C
     case 'critica':
       return [
         { label: `Fichamento completo (${Math.round(fichamentoCompletion(a) * 8)} de 8 campos)`, ok: fichamentoCompletion(a) === 1 },
-        { label: 'Limitações e pontos fracos registrados na checklist', ok: !!a.checklist.limitacoes?.trim() },
+        { label: 'Limitações e pontos fracos registrados na ficha metodológica', ok: !!a.checklist.limitacoes?.trim() },
         { label: 'Pelo menos 1 pergunta de revisão', ok: questionCount > 0 },
       ];
     default:

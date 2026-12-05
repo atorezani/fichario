@@ -42,26 +42,53 @@ export interface Note {
 }
 
 export const FICHAMENTO_FIELDS = [
-  { key: 'tema', label: 'Tema do artigo' },
-  { key: 'objetivo', label: 'Objetivo do artigo' },
-  { key: 'baseTeorica', label: 'Base teórica' },
-  { key: 'contexto', label: 'Contexto' },
-  { key: 'achados', label: 'Achados de pesquisa' },
-  { key: 'contribuicoes', label: 'Contribuições do artigo' },
-  { key: 'futuras', label: 'Sugestões para pesquisas futuras' },
-  { key: 'continuidade', label: 'Como você pode dar continuidade a esse artigo?' },
+  { key: 'tema', label: 'Tema do artigo', group: 'sobre' },
+  { key: 'objetivo', label: 'Objetivo do artigo', group: 'sobre' },
+  { key: 'baseTeorica', label: 'Base teórica', group: 'sobre' },
+  { key: 'contexto', label: 'Contexto', group: 'sobre' },
+  { key: 'achados', label: 'Achados de pesquisa', group: 'citar' },
+  { key: 'contribuicoes', label: 'Contribuições do artigo', group: 'citar' },
+  { key: 'futuras', label: 'Sugestões para pesquisas futuras', group: 'citar' },
+  { key: 'continuidade', label: 'Como você pode dar continuidade a esse artigo?', group: 'voce' },
 ] as const;
 
+export const FICHAMENTO_GROUPS = [
+  {
+    key: 'sobre',
+    title: 'Sobre o artigo',
+    desc: 'Para entender e situar o trabalho. Tema, base teórica e contexto costumam vir de outros autores: se for usar, cite a fonte original (ou use apud).',
+  },
+  {
+    key: 'citar',
+    title: 'Para citar',
+    desc: 'Resultados e discussão do próprio artigo: podem ser citados diretamente nos seus manuscritos, sem apud. Escreva com as suas palavras.',
+  },
+  {
+    key: 'voce',
+    title: 'Seus próximos passos',
+    desc: 'Suas ideias a partir do artigo — não é conteúdo do artigo.',
+  },
+] as const;
+
+/** Ficha metodológica: como o estudo foi feito. Serve para qualquer área, com exemplos de genômica. */
 export const CHECKLIST_FIELDS = [
-  { key: 'dados', label: 'Acessos de dados', hint: 'SRA/ENA/GEO, BioProject, BioSample — ex.: PRJNA123456, SRR1234567' },
-  { key: 'plataforma', label: 'Plataforma de sequenciamento e cobertura', hint: 'Illumina NovaSeq 2×150 pb, ~20× por indivíduo…' },
-  { key: 'referencia', label: 'Genoma de referência', hint: 'Montagem e versão (ex.: AaegL5)' },
+  { key: 'amostragem', label: 'Desenho do estudo e amostragem', hint: 'Tipo de estudo, organismo/material, n por grupo ou população, localidades, período de coleta…' },
+  {
+    key: 'dados',
+    label: 'Obtenção dos dados',
+    hint: 'Material e métodos para gerar os dados: extração, sequenciamento (plataforma, leitura, cobertura), genoma de referência, bancos públicos usados. Códigos de acesso (PRJNA…, SRR…, GSE…) viram links.',
+  },
+  { key: 'marcadores', label: 'Processamento e controle de qualidade', hint: 'Limpeza, alinhamento, chamada de variantes, marcadores e filtros (MAF, missing, LD, HWE)…' },
+  { key: 'analises', label: 'Análises', hint: 'Fst, PCA, ADMIXTURE, demografia, seleção, estatística…' },
   { key: 'softwares', label: 'Softwares, versões e parâmetros', hint: 'BWA-MEM 0.7.17; GATK 4.2 HaplotypeCaller; …' },
-  { key: 'amostragem', label: 'Desenho amostral', hint: 'n por população, localidades, período de coleta' },
-  { key: 'marcadores', label: 'Marcadores e filtros', hint: 'SNPs/microssatélites; MAF, missing, LD pruning, HWE…' },
-  { key: 'analises', label: 'Análises', hint: 'Fst, PCA, ADMIXTURE, demografia, seleção…' },
-  { key: 'codigo', label: 'Código e reprodutibilidade', hint: 'Repositório, scripts, workflow (Snakemake/Nextflow)…' },
+  { key: 'codigo', label: 'Disponibilidade de dados e código', hint: 'Onde estão os dados brutos, scripts e workflow (Snakemake/Nextflow)? Dá para reproduzir?' },
   { key: 'limitacoes', label: 'Limitações e pontos fracos', hint: 'O que você questionaria nesse trabalho?' },
+] as const;
+
+/** Campos antigos da checklist que foram unidos em "Obtenção dos dados". */
+export const LEGACY_DATA_FIELDS = [
+  { key: 'plataforma', label: 'Plataforma de sequenciamento e cobertura' },
+  { key: 'referencia', label: 'Genoma de referência' },
 ] as const;
 
 export type FichamentoKey = (typeof FICHAMENTO_FIELDS)[number]['key'];
@@ -110,7 +137,7 @@ export interface Article {
   /** tempo ativo no leitor, em segundos */
   readingSeconds?: number;
   fichamento: Partial<Record<FichamentoKey, string>>;
-  checklist: Partial<Record<ChecklistKey, string>>;
+  checklist: Partial<Record<ChecklistKey | 'plataforma' | 'referencia', string>>;
   notes: Note[];
   highlights: Highlight[];
   revisit?: { due: string; step: number };

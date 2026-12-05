@@ -4,8 +4,8 @@ import PdfViewer from './PdfViewer';
 import { ArticleChips, AutoText, CopyButton, Cover, Empty, GroupPicker, ProgressRing, RichTitle } from './ui';
 import MetadataForm, { fromDraft, toDraft } from './MetadataForm';
 import type { Article, Category, Note, Status } from '../lib/types';
-import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, STAGE_ORDER, STATUS_LABEL, categoryInfo } from '../lib/types';
-import { abnt, apa, bibtex, copyRich, fetchByDoi } from '../lib/citation';
+import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, FICHAMENTO_GROUPS, STAGE_ORDER, STATUS_LABEL, categoryInfo } from '../lib/types';
+import { abnt, apa, bibtex, copyRich, fetchByDoi, inTextCite } from '../lib/citation';
 import { savePdf } from '../lib/storage';
 import { findAccessions, fichamentoCompletion, formatDate, formatDuration, nowIso, plain, progressOf, readTextPages, shortAuthors, suggestRelated, textPages, uid } from '../lib/util';
 import { STAGE_INFO, confirmStage, criteriaFor, nextStage } from '../lib/stages';
@@ -15,7 +15,7 @@ import { navigate, useStore } from '../store';
 const TABS = [
   { key: 'fichamento', label: 'Fichamento' },
   { key: 'pdf', label: 'Ler PDF' },
-  { key: 'checklist', label: 'Checklist genômica' },
+  { key: 'checklist', label: 'Ficha metodológica' },
   { key: 'marcacoes', label: 'Marcações' },
   { key: 'anotacoes', label: 'Anotações' },
   { key: 'perguntas', label: 'Perguntas de revisão' },
@@ -132,15 +132,33 @@ function Fichamento({ article, setStatus, questionCount }: { article: Article; s
           <h2>Fichamento</h2>
           <span className="muted small">{Math.round(pct * 8)} de 8 campos preenchidos</span>
         </div>
-        {FICHAMENTO_FIELDS.map((f) => (
-          <label key={f.key} className="fich-field">
-            <span>{f.label}</span>
-            <AutoText
-              value={article.fichamento[f.key] || ''}
-              onChange={(e) => updateArticle(article.id, (a) => ({ fichamento: { ...a.fichamento, [f.key]: e.target.value } }))}
-              placeholder="Escreva com as suas palavras…"
-            />
-          </label>
+        {FICHAMENTO_GROUPS.map((g) => (
+          <section key={g.key} className={`fich-group ${g.key}`}>
+            <div className="fich-group-head">
+              <h3>{g.title}</h3>
+              {g.key === 'citar' && <span className="cite-tag">Cite como {inTextCite(article)}</span>}
+            </div>
+            <p className="small fich-group-desc">{g.desc}</p>
+            {FICHAMENTO_FIELDS.filter((f) => f.group === g.key).map((f) => {
+              const v = article.fichamento[f.key] || '';
+              return (
+                <div key={f.key} className="fich-field">
+                  <div className="fich-label">
+                    <label htmlFor={`f-${f.key}`}>{f.label}</label>
+                    {g.key === 'citar' && v.trim() && (
+                      <CopyButton label="Copiar com citação" onCopy={() => navigator.clipboard.writeText(`${v.trim().replace(/[.\s]+$/, '')} ${inTextCite(article)}.`)} />
+                    )}
+                  </div>
+                  <AutoText
+                    id={`f-${f.key}`}
+                    value={v}
+                    onChange={(e) => updateArticle(article.id, (a) => ({ fichamento: { ...a.fichamento, [f.key]: e.target.value } }))}
+                    placeholder="Escreva com as suas palavras…"
+                  />
+                </div>
+              );
+            })}
+          </section>
         ))}
       </div>
       <SideSummary article={article} setStatus={setStatus} questionCount={questionCount} />
@@ -284,12 +302,12 @@ function Checklist({ article }: { article: Article }) {
   return (
     <div className="card narrow">
       <div className="card-head">
-        <h2>Checklist de genômica</h2>
+        <h2>Ficha metodológica</h2>
         <span className="muted small">
           {filled} de {CHECKLIST_FIELDS.length} itens
         </span>
       </div>
-      <p className="muted small">Registre o que o artigo informa (ou deixa de informar). Os códigos de acesso viram links automaticamente.</p>
+      <p className="muted small">Como o estudo foi feito: registre o que o artigo informa (ou deixa de informar). Os códigos de acesso viram links automaticamente.</p>
       {CHECKLIST_FIELDS.map((f) => (
         <label key={f.key} className="fich-field">
           <span>{f.label}</span>

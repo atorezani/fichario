@@ -1,5 +1,5 @@
 import { get, set, del } from 'idb-keyval';
-import { emptyLibrary, type Library } from './types';
+import { LEGACY_DATA_FIELDS, emptyLibrary, type Library } from './types';
 import { today } from './util';
 
 const DATA_FILE = 'fichario.json';
@@ -77,8 +77,20 @@ export async function loadLibrary(): Promise<Library> {
   // versões antigas: "Lendo" era marcado só por abrir o PDF e "Lido" era manual
   lib.articles = lib.articles.map((a) => {
     const st = a.status as string;
-    if (st === 'lendo') return { ...a, status: 'para-ler' };
-    if (st === 'lido') return { ...a, status: 'concluido' };
+    if (st === 'lendo') a = { ...a, status: 'para-ler' };
+    if (st === 'lido') a = { ...a, status: 'concluido' };
+    // plataforma e genoma de referência agora fazem parte de "Obtenção dos dados"
+    if (LEGACY_DATA_FIELDS.some((f) => a.checklist[f.key] !== undefined)) {
+      const ck = { ...a.checklist };
+      const parts = [ck.dados?.trim()].filter(Boolean) as string[];
+      for (const f of LEGACY_DATA_FIELDS) {
+        const v = ck[f.key]?.trim();
+        if (v) parts.push(`${f.label}: ${v}`);
+        delete ck[f.key];
+      }
+      ck.dados = parts.join('\n');
+      a = { ...a, checklist: ck };
+    }
     return a;
   });
   return lib;

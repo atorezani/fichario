@@ -32,7 +32,7 @@ export default function SearchView({ q }: { q: string }) {
       if (has(meta) || has(a.authors.map((x) => `${x.given} ${x.family}`).join(' '))) hits.push({ articleId: a.id, tab: 'fichamento', where: 'Dados do artigo', text: meta });
       if (has(a.abstract)) hits.push({ articleId: a.id, tab: 'dados', where: 'Resumo', text: clip(a.abstract, q) });
       for (const f of FICHAMENTO_FIELDS) if (has(a.fichamento[f.key])) hits.push({ articleId: a.id, tab: 'fichamento', where: `Fichamento · ${f.label}`, text: clip(a.fichamento[f.key]!, q) });
-      for (const f of CHECKLIST_FIELDS) if (has(a.checklist[f.key])) hits.push({ articleId: a.id, tab: 'checklist', where: `Checklist · ${f.label}`, text: clip(a.checklist[f.key]!, q) });
+      for (const f of CHECKLIST_FIELDS) if (has(a.checklist[f.key])) hits.push({ articleId: a.id, tab: 'checklist', where: `Ficha metodológica · ${f.label}`, text: clip(a.checklist[f.key]!, q) });
       for (const h of a.highlights) {
         if (has(h.text)) hits.push({ articleId: a.id, tab: 'pdf', where: `Marcação · ${categoryInfo(h.category).label} · p. ${h.page}`, text: clip(h.text, q) });
         if (has(h.comment)) hits.push({ articleId: a.id, tab: 'pdf', where: `Comentário de marcação · p. ${h.page}`, text: clip(h.comment, q) });
@@ -49,7 +49,7 @@ export default function SearchView({ q }: { q: string }) {
     <div className="page">
       <h1 className="page-title">Busca</h1>
       {nq.length < 2 ? (
-        <p className="muted">Digite pelo menos 2 caracteres na barra de busca acima. A busca percorre títulos, autores, fichamentos, checklists, marcações, anotações e perguntas, ignorando acentos.</p>
+        <p className="muted">Digite pelo menos 2 caracteres na barra de busca acima. A busca percorre títulos, autores, fichamentos, fichas metodológicas, marcações, anotações e perguntas, ignorando acentos.</p>
       ) : (
         <p className="muted">
           {total} resultado{total !== 1 ? 's' : ''} em {groups.size} artigo{groups.size !== 1 ? 's' : ''} para “{q}”
