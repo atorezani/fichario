@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pdfjs } from '../lib/pdf';
 import 'pdfjs-dist/web/pdf_viewer.css';
-import { Clock, MessageSquare, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Clock, MessageSquare, NotebookPen, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { NoteComposer, NotesList } from './Notes';
 import type { Article, Category, Highlight, Rect } from '../lib/types';
 import { CATEGORIES, categoryInfo } from '../lib/types';
 import { readPdf } from '../lib/storage';
@@ -64,6 +65,23 @@ export default function PdfViewer({ article }: { article: Article }) {
   const [current, setCurrent] = useState(1);
   const [pending, setPending] = useState<Pending | null>(null);
   const [filter, setFilter] = useState<Category | 'todas'>('todas');
+  const [sideTab, setSideTab] = useState<'notas' | 'marcacoes' | 'leitura'>(() => {
+    try {
+      const v = localStorage.getItem('fichario-aba-leitor');
+      return v === 'marcacoes' || v === 'leitura' ? v : 'notas';
+    } catch {
+      return 'notas';
+    }
+  });
+  const chooseTab = (t: 'notas' | 'marcacoes' | 'leitura') => {
+    setSideTab(t);
+    try {
+      localStorage.setItem('fichario-aba-leitor', t);
+    } catch {
+      /* sem armazenamento */
+    }
+  };
+  const [noteFor, setNoteFor] = useState<Highlight | undefined>();
   const [flash, setFlash] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
@@ -219,6 +237,13 @@ export default function PdfViewer({ article }: { article: Article }) {
     sc.scrollTo({ top: el.offsetTop + el.offsetHeight * yFrac - 80, behavior });
   }, []);
 
+  /** Vai até a página (e, se houver, até a marcação, piscando-a). */
+  const goTo = (page: number, highlightId?: string) => {
+    const h = highlightId ? article.highlights.find((x) => x.id === highlightId) : undefined;
+    scrollToPage(h ? h.page : page, h ? h.rects[0]?.y || 0 : 0);
+    if (h) setFlash(h.id);
+  };
+
   const onMouseUp = () => {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !scroller.current) return;
@@ -338,7 +363,20 @@ export default function PdfViewer({ article }: { article: Article }) {
       </div>
 
       <aside className="reader-side">
-        {doc && (
+        <div className="side-tabs" role="tablist">
+          {(
+            [
+              ['notas', `Notas (${article.notes.length})`],
+              ['marcacoes', `Marcações (${article.highlights.length})`],
+              ['leitura', `Leitura ${Math.round(progressOf(article) * 100)}%`],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={sideTab === k} className={sideTab === k ? 'on' : ''} onClick={() => chooseTab(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {sideTab === 'leitura' && doc && (
           <ReadingPanel
             article={article}
             numPages={doc.numPages}
@@ -349,32 +387,44 @@ export default function PdfViewer({ article }: { article: Article }) {
             onTextEnd={(n) => updateArticle(article.id, { textEndPage: n, textEndSource: 'manual' }, false)}
           />
         )}
-        <div className="reader-side-head">
-          <h3>Marcações ({article.highlights.length})</h3>
-          <select value={filter} onChange={(e) => setFilter(e.target.value as Category | 'todas')}>
-            <option value="todas">Todas</option>
-            {CATEGORIES.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {!shown.length && <p className="muted small pad">Selecione um trecho no PDF e escolha uma categoria para marcá-lo.</p>}
-        <div className="hl-list">
-          {shown.map((h) => (
-            <HighlightCard
-              key={h.id}
-              h={h}
-              onGo={() => {
-                scrollToPage(h.page, h.rects[0].y);
-                setFlash(h.id);
-              }}
-              onChange={(patch) => updateArticle(article.id, (a) => ({ highlights: a.highlights.map((x) => (x.id === h.id ? { ...x, ...patch } : x)) }))}
-              onDelete={() => updateArticle(article.id, (a) => ({ highlights: a.highlights.filter((x) => x.id !== h.id) }))}
-            />
-          ))}
-        </div>
+        {sideTab === 'notas' && (
+          <div className="side-scroll">
+            <NoteComposer article={article} page={current} highlight={noteFor} onClearHighlight={() => setNoteFor(undefined)} compact />
+            <NotesList article={article} notes={article.notes} onGoPage={goTo} />
+          </div>
+        )}
+        {sideTab === 'marcacoes' && (
+          <>
+            <div className="reader-side-head">
+              <h3>Marcações</h3>
+              <select value={filter} onChange={(e) => setFilter(e.target.value as Category | 'todas')}>
+                <option value="todas">Todas</option>
+                {CATEGORIES.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {!shown.length && <p className="muted small pad">Selecione um trecho no PDF e escolha uma categoria para marcá-lo.</p>}
+            <div className="hl-list">
+              {shown.map((h) => (
+                <HighlightCard
+                  key={h.id}
+                  h={h}
+                  notes={article.notes.filter((n) => n.highlightId === h.id).length}
+                  onGo={() => goTo(h.page, h.id)}
+                  onNote={() => {
+                    setNoteFor(h);
+                    chooseTab('notas');
+                  }}
+                  onChange={(patch) => updateArticle(article.id, (a) => ({ highlights: a.highlights.map((x) => (x.id === h.id ? { ...x, ...patch } : x)) }))}
+                  onDelete={() => updateArticle(article.id, (a) => ({ highlights: a.highlights.filter((x) => x.id !== h.id) }))}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </aside>
     </div>
   );
@@ -483,7 +533,21 @@ function PdfPage({
   );
 }
 
-function HighlightCard({ h, onGo, onChange, onDelete }: { h: Highlight; onGo: () => void; onChange: (p: Partial<Highlight>) => void; onDelete: () => void }) {
+function HighlightCard({
+  h,
+  notes,
+  onGo,
+  onNote,
+  onChange,
+  onDelete,
+}: {
+  h: Highlight;
+  notes: number;
+  onGo: () => void;
+  onNote: () => void;
+  onChange: (p: Partial<Highlight>) => void;
+  onDelete: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const info = categoryInfo(h.category);
   return (
@@ -500,7 +564,11 @@ function HighlightCard({ h, onGo, onChange, onDelete }: { h: Highlight; onGo: ()
           p. {h.page}
         </button>
         <div className="spacer" />
-        <button className="icon-btn sm" onClick={() => setEditing((e) => !e)} aria-label="Comentar">
+        <button className="icon-btn sm note-on-hl" onClick={onNote} aria-label="Escrever nota sobre este trecho" title="Escrever nota sobre este trecho">
+          <NotebookPen size={14} />
+          {notes > 0 && <span>{notes}</span>}
+        </button>
+        <button className="icon-btn sm" onClick={() => setEditing((e) => !e)} aria-label="Comentário rápido" title="Comentário rápido">
           <MessageSquare size={14} />
         </button>
         <button className="icon-btn sm danger" onClick={() => confirm('Excluir esta marcação?') && onDelete()} aria-label="Excluir">

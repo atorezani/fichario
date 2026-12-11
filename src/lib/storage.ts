@@ -94,7 +94,23 @@ export async function loadLibrary(): Promise<Library> {
     }
     return a;
   });
-  const migrated = migrateProjectHierarchy(lib);
+  // notas antigas tinham só "categoria": viram tipo de pensamento + parte do artigo
+  let notesChanged = false;
+  lib.articles = lib.articles.map((a) => {
+    if (!a.notes.some((n) => !n.kind)) return a;
+    notesChanged = true;
+    return {
+      ...a,
+      notes: a.notes.map((n) => {
+        if (n.kind) return n;
+        const { category, ...rest } = n;
+        const part = category === 'trecho' || category === 'conceito' || category === 'metodo' || category === 'resultado' ? category : undefined;
+        return { ...rest, kind: category === 'ideia' ? 'ideia' : 'observacao', ...(part ? { part } : {}) };
+      }),
+    };
+  });
+  const hier = migrateProjectHierarchy(lib);
+  const migrated = hier !== lib || notesChanged ? { ...hier } : lib;
   if (migrated !== lib) {
     // guarda uma cópia do arquivo como estava antes da reorganização e grava no formato novo
     try {

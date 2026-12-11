@@ -1,6 +1,6 @@
 import { BookOpen, CalendarCheck, Highlighter, NotebookPen, Plus, Check } from 'lucide-react';
 import { ArticleRow, Cover, Empty, GroupChip, ProgressBar, ProgressRing, RichTitle } from './ui';
-import { STATUS_LABEL, categoryInfo } from '../lib/types';
+import { STATUS_LABEL, categoryInfo, noteKindInfo } from '../lib/types';
 import { isActiveStage } from '../lib/stages';
 import { isDue, nextRevisit } from '../lib/srs';
 import { progressOf, readTextPages, shortAuthors, textPages, timeAgo, today } from '../lib/util';
@@ -22,8 +22,8 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
     .sort((a, b) => (b.openedAt || b.updatedAt).localeCompare(a.openedAt || a.updatedAt))[0];
   const recent = [...articles].sort((a, b) => (b.openedAt || b.createdAt).localeCompare(a.openedAt || a.createdAt)).slice(0, 4);
   const recentAnn = [
-    ...highlights.map((h) => ({ kind: 'h' as const, id: h.id, text: h.comment || h.text, cat: h.category, at: h.createdAt, article: h.article })),
-    ...articles.flatMap((a) => a.notes.map((n) => ({ kind: 'n' as const, id: n.id, text: n.text, cat: n.category, at: n.updatedAt, article: a }))),
+    ...highlights.map((h) => ({ kind: 'h' as const, id: h.id, text: h.comment || h.text, color: categoryInfo(h.category).solid, at: h.createdAt, article: h.article })),
+    ...articles.flatMap((a) => a.notes.map((n) => ({ kind: 'n' as const, id: n.id, text: `${noteKindInfo(n.kind).emoji} ${n.text}`, color: noteKindInfo(n.kind).color, at: n.updatedAt, article: a }))),
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 4);
@@ -141,7 +141,7 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
             <div className="card list-card">
               {recentAnn.map((n) => (
                 <div key={n.id} className="ann-row" onClick={() => navigate(`artigo/${n.article.id}/${n.kind === 'h' ? 'marcacoes' : 'anotacoes'}`)} role="button">
-                  <i style={{ background: n.cat === 'geral' ? 'var(--border-strong)' : categoryInfo(n.cat).solid }} />
+                  <i style={{ background: n.color }} />
                   <div>
                     <p className="clamp-2">{n.text}</p>
                     <span className="muted small">

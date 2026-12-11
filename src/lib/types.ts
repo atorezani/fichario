@@ -33,12 +33,48 @@ export interface Highlight {
   createdAt: string;
 }
 
+/** Tipo de pensamento da nota (o que é seu, não do artigo). */
+export type NoteKind = 'observacao' | 'ideia' | 'duvida' | 'critica' | 'conexao';
+export const NOTE_KINDS: { key: NoteKind; label: string; emoji: string; color: string; hint: string }[] = [
+  { key: 'ideia', label: 'Ideia', emoji: '💡', color: '#9333EA', hint: 'Algo que você pode fazer ou testar' },
+  { key: 'duvida', label: 'Dúvida', emoji: '❓', color: '#2563A6', hint: 'Algo que não ficou claro ou precisa checar' },
+  { key: 'critica', label: 'Crítica', emoji: '⚠️', color: '#B4682A', hint: 'Limitação ou ponto fraco do artigo' },
+  { key: 'conexao', label: 'Conexão', emoji: '🔗', color: '#1F8A7A', hint: 'Ligação com outro trabalho (use @ para citar um artigo)' },
+  { key: 'observacao', label: 'Observação', emoji: '📝', color: '#5B6B73', hint: 'Anotação geral' },
+];
+export const noteKindInfo = (k: NoteKind | undefined) => NOTE_KINDS.find((x) => x.key === k) || NOTE_KINDS[NOTE_KINDS.length - 1];
+
+/** Parte do artigo a que a nota se refere (opcional). */
+export type NotePart = 'trecho' | 'conceito' | 'metodo' | 'resultado';
+export const NOTE_PARTS: { key: NotePart; label: string }[] = [
+  { key: 'trecho', label: 'Trecho' },
+  { key: 'conceito', label: 'Conceito' },
+  { key: 'metodo', label: 'Método' },
+  { key: 'resultado', label: 'Resultado' },
+];
+
+/** Menção a outro artigo dentro de uma nota (@Silva 2021). */
+export interface Mention {
+  id: string;
+  label: string;
+}
+
 export interface Note {
   id: string;
   text: string;
-  category: Category | 'geral';
+  kind: NoteKind;
+  part?: NotePart;
+  /** página do PDF em que a nota foi escrita */
+  page?: number;
+  /** marcação do PDF a que a nota se refere */
+  highlightId?: string;
+  mentions?: Mention[];
+  /** menções que você preferiu não transformar em conexão */
+  linkDismissed?: string[];
   createdAt: string;
   updatedAt: string;
+  /** versões antigas */
+  category?: Category | 'geral';
 }
 
 export const FICHAMENTO_FIELDS = [
@@ -159,6 +195,8 @@ export interface Connection {
   to: string;
   type: string;
   note: string;
+  /** nota que originou a conexão */
+  noteId?: string;
   createdAt: string;
 }
 

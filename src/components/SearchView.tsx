@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react';
 import { Empty, Highlight as Mark } from './ui';
-import { CHECKLIST_FIELDS, FICHAMENTO_FIELDS, categoryInfo } from '../lib/types';
+import { CHECKLIST_FIELDS, FICHAMENTO_FIELDS, categoryInfo, noteKindInfo } from '../lib/types';
 import { normalize, plain, shortAuthors } from '../lib/util';
 import { navigate, useStore } from '../store';
 
@@ -37,7 +37,7 @@ export default function SearchView({ q }: { q: string }) {
         if (has(h.text)) hits.push({ articleId: a.id, tab: 'pdf', where: `Marcação · ${categoryInfo(h.category).label} · p. ${h.page}`, text: clip(h.text, q) });
         if (has(h.comment)) hits.push({ articleId: a.id, tab: 'pdf', where: `Comentário de marcação · p. ${h.page}`, text: clip(h.comment, q) });
       }
-      for (const n of a.notes) if (has(n.text)) hits.push({ articleId: a.id, tab: 'anotacoes', where: 'Anotação', text: clip(n.text, q) });
+      for (const n of a.notes) if (has(n.text)) hits.push({ articleId: a.id, tab: 'anotacoes', where: `Nota · ${noteKindInfo(n.kind).label}`, text: clip(n.text, q) });
       for (const qq of lib.questions.filter((x) => x.articleId === a.id))
         if (has(qq.prompt) || has(qq.answer)) hits.push({ articleId: a.id, tab: 'perguntas', where: 'Pergunta de revisão', text: clip(`${qq.prompt} — ${qq.answer}`, q) });
       if (hits.length) groups.set(a.id, hits);

@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, Check, Circle, Clock, XCircle, ExternalLink, FileUp, Link2, Plus, Star, Trash2 } from 'lucide-react';
 import PdfViewer from './PdfViewer';
+import { NoteComposer, NotesList } from './Notes';
 import { ArticleChips, AutoText, CopyButton, Cover, Empty, Organizer, ProgressRing, RichTitle } from './ui';
 import MetadataForm, { fromDraft, toDraft } from './MetadataForm';
-import type { Article, Category, Note, Status } from '../lib/types';
-import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, FICHAMENTO_GROUPS, STAGE_ORDER, STATUS_LABEL, categoryInfo } from '../lib/types';
+import type { Article, NoteKind, Status } from '../lib/types';
+import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, FICHAMENTO_GROUPS, STAGE_ORDER, STATUS_LABEL, NOTE_KINDS } from '../lib/types';
 import { abnt, apa, bibtex, copyRich, fetchByDoi, inTextCite } from '../lib/citation';
 import { savePdf } from '../lib/storage';
-import { findAccessions, fichamentoCompletion, formatDate, formatDuration, nowIso, plain, progressOf, readTextPages, shortAuthors, suggestRelated, textPages, uid } from '../lib/util';
+import { findAccessions, fichamentoCompletion, formatDate, formatDuration, nowIso, plain, progressOf, readTextPages, shortAuthors, suggestRelated, textPages } from '../lib/util';
 import { STAGE_INFO, confirmStage, criteriaFor, nextStage } from '../lib/stages';
 import { nextRevisit } from '../lib/srs';
 import { navigate, useStore } from '../store';
@@ -372,58 +373,39 @@ function Marcacoes({ article }: { article: Article }) {
 
 function Notes({ article }: { article: Article }) {
   const { updateArticle } = useStore();
-  const [text, setText] = useState('');
-  const [cat, setCat] = useState<Note['category']>('geral');
-  const add = () => {
-    if (!text.trim()) return;
-    const t = nowIso();
-    updateArticle(article.id, (a) => ({ notes: [{ id: uid(), text: text.trim(), category: cat, createdAt: t, updatedAt: t }, ...a.notes] }));
-    setText('');
-  };
-  const patch = (nid: string, p: Partial<Note>) =>
-    updateArticle(article.id, (a) => ({ notes: a.notes.map((n) => (n.id === nid ? { ...n, ...p, updatedAt: nowIso() } : n)) }));
+  const [kind, setKind] = useState<NoteKind | ''>('');
+  const shown = article.notes.filter((n) => !kind || n.kind === kind);
   return (
     <div className="card narrow">
       <div className="card-head">
         <h2>Anotações</h2>
+        <span className="muted small">Também dá para escrever ao lado do PDF, na aba Ler PDF.</span>
       </div>
-      <div className="note-new">
-        <AutoText placeholder="Nova anotação: uma ideia, uma dúvida, uma ligação com o seu projeto…" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && add()} />
-        <div className="note-new-foot">
-          <CategorySelect value={cat} onChange={setCat} />
-          <span className="hint">Ctrl+Enter para salvar</span>
-          <button className="btn primary sm" onClick={add} disabled={!text.trim()}>
-            <Plus size={14} /> Adicionar
+      <NoteComposer article={article} />
+      {article.notes.length > 0 && (
+        <div className="cat-filter note-kind-filter">
+          <button className={!kind ? 'on' : ''} onClick={() => setKind('')}>
+            Todas <span className="muted">{article.notes.length}</span>
           </button>
+          {NOTE_KINDS.map((k) => {
+            const n = article.notes.filter((x) => x.kind === k.key).length;
+            return n ? (
+              <button key={k.key} className={kind === k.key ? 'on' : ''} onClick={() => setKind(k.key)} style={{ '--c': k.color } as React.CSSProperties}>
+                {k.emoji} {k.label} <span className="muted">{n}</span>
+              </button>
+            ) : null;
+          })}
         </div>
-      </div>
-      {article.notes.map((n) => (
-        <div key={n.id} className="note" style={{ '--c': n.category === 'geral' ? 'var(--border-strong)' : categoryInfo(n.category).solid } as React.CSSProperties}>
-          <AutoText value={n.text} onChange={(e) => patch(n.id, { text: e.target.value })} />
-          <div className="note-foot">
-            <CategorySelect value={n.category} onChange={(category) => patch(n.id, { category })} />
-            <span className="muted small">{formatDate(n.createdAt)}</span>
-            <div className="spacer" />
-            <button className="icon-btn sm danger" onClick={() => confirm('Excluir anotação?') && updateArticle(article.id, (a) => ({ notes: a.notes.filter((x) => x.id !== n.id) }))} aria-label="Excluir anotação">
-              <Trash2 size={14} />
-            </button>
-          </div>
-        </div>
-      ))}
+      )}
+      <NotesList
+        article={article}
+        notes={shown}
+        onGoPage={(page) => {
+          updateArticle(article.id, { lastPage: page }, false);
+          navigate(`artigo/${article.id}/pdf`);
+        }}
+      />
     </div>
-  );
-}
-
-function CategorySelect({ value, onChange }: { value: Note['category']; onChange: (c: Note['category']) => void }) {
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value as Category | 'geral')} aria-label="Categoria">
-      <option value="geral">Geral</option>
-      {CATEGORIES.map((c) => (
-        <option key={c.key} value={c.key}>
-          {c.label}
-        </option>
-      ))}
-    </select>
   );
 }
 
