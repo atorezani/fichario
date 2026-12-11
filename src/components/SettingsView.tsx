@@ -191,8 +191,21 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
       }
       return g;
     };
+    // importações antigas criavam cada subpasta como projeto solto: esses viram temas do projeto certo
+    const rootNames = colsTree.filter((c) => !c.parentKey).map((c) => c.name);
+    const converted = new Map<string, { project: string }>();
     const ensureTheme = (name: string, projectId: string | undefined, color?: string) => {
       let g = themes.find((x) => same(x.name, name) && (x.projectId || undefined) === projectId);
+      if (!g && projectId) {
+        const last = name.split(' › ').pop()!;
+        const i = projects.findIndex((x) => x.id !== projectId && !converted.has(x.id) && (same(x.name, name) || same(x.name, last)) && !rootNames.some((r) => same(r, x.name)));
+        if (i >= 0) {
+          const old = projects.splice(i, 1)[0];
+          g = { id: old.id, name, description: old.description, color: old.color, createdAt: old.createdAt, projectId };
+          themes.push(g);
+          converted.set(old.id, { project: projectId });
+        }
+      }
       if (!g) {
         g = { id: uid(), name, description: '', color: color || GROUP_COLORS[themes.length % GROUP_COLORS.length], createdAt: nowIso(), ...(projectId ? { projectId } : {}) };
         themes.push(g);
@@ -280,6 +293,18 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         ...newArticles,
         ...l.articles.map((a) => {
           let next = a;
+          if (a.projectIds.some((id) => converted.has(id))) {
+            const proj = new Set<string>();
+            const th = new Set(a.themeIds);
+            for (const id of a.projectIds) {
+              const c = converted.get(id);
+              if (c) {
+                proj.add(c.project);
+                th.add(id);
+              } else proj.add(id);
+            }
+            next = { ...next, projectIds: [...proj], themeIds: [...th] };
+          }
           if (attached.has(a.id)) next = { ...next, pdfFile: attached.get(a.id), numPages: undefined, lastPage: 1, maxPage: 0, readPages: [], textEndPage: undefined, textEndSource: undefined, readingSeconds: 0 };
           const add = extraMembership.get(a.id);
           if (add) next = { ...next, projectIds: [...new Set([...next.projectIds, ...add.p])], themeIds: [...new Set([...next.themeIds, ...add.t])] };
@@ -292,6 +317,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
     if (attached.size) parts.push(`${attached.size} artigos que já estavam na biblioteca receberam o PDF.`);
     if (createdProjects) parts.push(`${createdProjects} projetos criados.`);
     if (createdThemes) parts.push(`${createdThemes} temas criados.`);
+    if (converted.size) parts.push(`${converted.size} projetos soltos foram transformados em temas dentro do projeto certo.`);
     if (missing) parts.push(`${missing} PDFs citados no .rdf não foram encontrados na pasta.`);
     setDone(parts.join(' '));
   };
@@ -409,7 +435,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
               Cancelar
             </button>
             <button className="btn primary" onClick={run} disabled={!!progress}>
-              {items.length - dups > 0 ? `Importar ${items.length - dups} artigos` : toFill > 0 ? `Anexar ${toFill} PDFs e atualizar projetos` : 'Atualizar projetos e pastas'}
+              {items.length - dups > 0 ? `Importar ${items.length - dups} artigos` : toFill > 0 ? `Anexar ${toFill} PDFs e atualizar projetos e temas` : 'Atualizar projetos e temas'}
             </button>
           </div>
         </>
