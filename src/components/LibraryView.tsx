@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, FolderMinus, FolderPlus, Library as LibIcon, Plus, Star, Tag, X } from 'lucide-react';
-import { ArticleRow, Empty, ProjectSelect } from './ui';
+import { ArticleRow, Empty, ProjectSelect, ThemeOptions } from './ui';
 import { STATUS_LABEL, type Status } from '../lib/types';
-import { childrenOf, descendants, pathOf } from '../lib/groups';
+import { themesOf } from '../lib/groups';
 import { fichamentoCompletion, normalize, plain, shortAuthors } from '../lib/util';
 import { navigate, useStore, type Route } from '../store';
 import { nextRevisit } from '../lib/srs';
@@ -11,7 +11,6 @@ export default function LibraryView({ route, onAdd }: { route: Route; onAdd: (pr
   const { lib, updateArticles } = useStore();
   const p = route.params;
   const project = p.get('projeto') || '';
-  const withSub = p.get('sub') !== '0';
   const theme = p.get('tema') || '';
   const status = (p.get('status') || '') as Status | '';
   const fav = p.get('fav') === '1';
@@ -20,7 +19,7 @@ export default function LibraryView({ route, onAdd }: { route: Route; onAdd: (pr
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   // troca de filtro → limpa a seleção
-  useEffect(() => setSelected(new Set()), [project, theme, status, fav, withSub]);
+  useEffect(() => setSelected(new Set()), [project, theme, status, fav]);
 
   const setParam = (k: string, v: string) => {
     const np = new URLSearchParams(p);
@@ -29,13 +28,11 @@ export default function LibraryView({ route, onAdd }: { route: Route; onAdd: (pr
     navigate(`biblioteca${np.toString() ? '?' + np : ''}`);
   };
 
-  const projectSet = useMemo(() => (project ? (withSub ? descendants(lib.projects, project) : new Set([project])) : null), [lib.projects, project, withSub]);
-
   const list = useMemo(() => {
     const nq = normalize(q);
     const r = lib.articles.filter(
       (a) =>
-        (!projectSet || a.projectIds.some((x) => projectSet.has(x))) &&
+        (!project || a.projectIds.includes(project)) &&
         (!theme || a.themeIds.includes(theme)) &&
         (!status || a.status === status) &&
         (!fav || a.favorite) &&
@@ -49,16 +46,15 @@ export default function LibraryView({ route, onAdd }: { route: Route; onAdd: (pr
       autor: (a, b) => (a.authors[0]?.family || '').localeCompare(b.authors[0]?.family || '', 'pt-BR'),
     };
     return r.sort(by[sort]);
-  }, [lib.articles, projectSet, theme, status, fav, q, sort]);
+  }, [lib.articles, project, theme, status, fav, q, sort]);
 
   const projectObj = lib.projects.find((x) => x.id === project);
   const themeObj = lib.themes.find((x) => x.id === theme);
-  const path = project ? pathOf(lib.projects, project) : [];
-  const subs = project ? childrenOf(lib.projects, project).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) : [];
-  const countIn = (id: string) => {
-    const set = descendants(lib.projects, id);
-    return lib.articles.filter((a) => a.projectIds.some((x) => set.has(x))).length;
-  };
+  const themeProject = themeObj?.projectId ? lib.projects.find((x) => x.id === themeObj.projectId) : undefined;
+  const subs = project ? themesOf(lib.themes, project) : [];
+  const inProj = project ? lib.articles.filter((a) => a.projectIds.includes(project)) : [];
+  const noTheme = inProj.filter((a) => !a.themeIds.some((t) => subs.some((s) => s.id === t))).length;
+  const countTheme = (id: string) => inProj.filter((a) => a.themeIds.includes(id)).length;
 
   const visibleIds = list.map((a) => a.id);
   const allChecked = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
@@ -73,20 +69,18 @@ export default function LibraryView({ route, onAdd }: { route: Route; onAdd: (pr
     <div className="page">
       <div className="page-head">
         <div>
-          {path.length > 1 && (
+          {themeObj && (themeProject || projectObj) && (
             <nav className="crumbs">
-              {path.slice(0, -1).map((g) => (
-                <span key={g.id}>
-                  <button className="link" onClick={() => navigate(`biblioteca?projeto=${g.id}`)}>
-                    {g.name}
-                  </button>
-                  <ChevronRight size={13} />
-                </span>
-              ))}
+              <span>
+                <button className="link" onClick={() => navigate(`biblioteca?projeto=${(themeProject || projectObj)!.id}`)}>
+                  {(themeProject || projectObj)!.name}
+                </button>
+                <ChevronRight size={13} />
+              </span>
             </nav>
           )}
-          <h1 className="page-title">{projectObj ? projectObj.name : themeObj ? `Tema: ${themeObj.name}` : 'Minha biblioteca'}</h1>
-          {(projectObj?.description || themeObj?.description) && <p className="muted">{projectObj?.description || themeObj?.description}</p>}
+          <h1 className="page-title">{themeObj ? themeObj.name : projectObj ? projectObj.name : 'Minha biblioteca'}</h1>
+          {(themeObj?.description || projectObj?.description) && <p className="muted">{themeObj?.description || projectObj?.description}</p>}
         </div>
         <button className="btn primary" onClick={() => onAdd(project || undefined)}>
           <Plus size={15} /> Adicionar artigo
@@ -95,31 +89,41 @@ export default function LibraryView({ route, onAdd }: { route: Route; onAdd: (pr
 
       {subs.length > 0 && (
         <div className="subprojects">
-          <span className="muted small">Subprojetos:</span>
+          <span className="muted small">Temas:</span>
+          <button className={'chip' + (!theme ? ' on' : '')} onClick={() => setParam('tema', '')}>
+            Todos <span className="muted">{inProj.length}</span>
+          </button>
           {subs.map((g) => (
-            <button key={g.id} className="chip" style={{ '--c': g.color } as React.CSSProperties} onClick={() => navigate(`biblioteca?projeto=${g.id}`)}>
-              {g.name} <span className="muted">{countIn(g.id)}</span>
+            <button
+              key={g.id}
+              className={'chip' + (theme === g.id ? ' on' : '')}
+              style={{ '--c': g.color } as React.CSSProperties}
+              onClick={() => setParam('tema', theme === g.id ? '' : g.id)}
+            >
+              {g.name} <span className="muted">{countTheme(g.id)}</span>
             </button>
           ))}
-          <label className="check-line small sub-toggle">
-            <input type="checkbox" checked={withSub} onChange={(e) => setParam('sub', e.target.checked ? '' : '0')} />
-            Mostrar também os artigos dos subprojetos
-          </label>
+          {noTheme > 0 && <span className="muted small">· {noTheme} sem tema</span>}
         </div>
       )}
 
       <div className="filters">
         <input className="filter-search" placeholder="Filtrar por título, autor, periódico, ano…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <ProjectSelect value={project} onChange={(v) => setParam('projeto', v)} />
+        <ProjectSelect
+          value={project}
+          onChange={(v) => {
+            const np = new URLSearchParams(p);
+            if (v) np.set('projeto', v);
+            else np.delete('projeto');
+            // tema de outro projeto deixa de fazer sentido
+            const t = lib.themes.find((x) => x.id === theme);
+            if (v && t?.projectId && t.projectId !== v) np.delete('tema');
+            navigate(`biblioteca${np.toString() ? '?' + np : ''}`);
+          }}
+        />
         <select value={theme} onChange={(e) => setParam('tema', e.target.value)} aria-label="Tema">
-          <option value="">Todos os temas</option>
-          {[...lib.themes]
-            .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
-            .map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
+          <option value="">{project ? 'Todos os temas do projeto' : 'Todos os temas'}</option>
+          <ThemeOptions project={project || undefined} />
         </select>
         <select value={status} onChange={(e) => setParam('status', e.target.value)} aria-label="Status">
           <option value="">Qualquer etapa</option>
@@ -233,7 +237,8 @@ function BulkBar({
             onChange={(e) => {
               const pid = e.target.value;
               if (!pid) return;
-              updateArticles(ids, (a) => ({ projectIds: a.projectIds.filter((x) => x !== pid) }));
+              const own = new Set(themesOf(lib.themes, pid).map((t) => t.id));
+              updateArticles(ids, (a) => ({ projectIds: a.projectIds.filter((x) => x !== pid), themeIds: a.themeIds.filter((t) => !own.has(t)) }));
               done(`Removidos de “${name('projects', pid)}”`);
             }}
           >
@@ -266,25 +271,13 @@ function BulkBar({
             }}
           >
             <option value="">Temas…</option>
-            <optgroup label="Adicionar tema">
-              {[...lib.themes]
-                .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
-                .map((t) => (
-                  <option key={t.id} value={`+:${t.id}`}>
-                    + {t.name}
-                  </option>
-                ))}
-            </optgroup>
+            <optgroup label="── Adicionar tema ──" />
+            <ThemeOptions project={currentProject || undefined} prefix="+:" />
             {themesInSel.size > 0 && (
-              <optgroup label="Remover tema">
-                {lib.themes
-                  .filter((t) => themesInSel.has(t.id))
-                  .map((t) => (
-                    <option key={t.id} value={`-:${t.id}`}>
-                      − {t.name}
-                    </option>
-                  ))}
-              </optgroup>
+              <>
+                <optgroup label="── Remover tema ──" />
+                <ThemeOptions prefix="-:" exclude={(id) => !themesInSel.has(id)} />
+              </>
             )}
           </select>
         </span>

@@ -200,13 +200,12 @@ export default function Dashboard({ onAdd }: { onAdd: () => void }) {
           </div>
           <div className="group-list">
             {lib.projects
-              .filter((p) => !p.parentId || !lib.projects.some((x) => x.id === p.parentId))
-              .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+                            .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
               .map((p) => (
                 <button key={p.id} className="group-line" onClick={() => navigate(`biblioteca?projeto=${p.id}`)}>
                   <span className="dot" style={{ background: p.color }} />
                   {p.name}
-                  <span className="muted">{articles.filter((a) => inProject(a, lib.projects, p.id)).length}</span>
+                  <span className="muted">{articles.filter((a) => inProject(a, p.id)).length}</span>
                 </button>
               ))}
             {!lib.projects.length && <span className="muted small">Nenhum projeto criado.</span>}

@@ -164,48 +164,55 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
     const projects = lib.projects.map((g) => ({ ...g }));
     const themes = [...lib.themes];
 
-    // coleções do Zotero → projetos, preservando a hierarquia.
-    // Reaproveita projetos existentes com o mesmo nome (inclusive os de uma importação anterior "achatada").
+    // coleções do Zotero: a pasta de cima vira projeto e as subpastas viram temas dentro dele.
+    // Reaproveita projetos e temas existentes com o mesmo nome.
     const colByKey = new Map(colsTree.map((c) => [c.key, c]));
-    const colToProject = new Map<string, string>();
-    const claimed = new Set<string>();
-    let reparented = 0;
+    const colTarget = new Map<string, { project: string; theme?: string }>();
     let createdProjects = 0;
+    let createdThemes = 0;
     const same = (a: string, b: string) => normalize(a) === normalize(b);
-    const resolveCol = (key: string, stack = new Set<string>()): string | undefined => {
-      if (colToProject.has(key)) return colToProject.get(key);
-      const c = colByKey.get(key);
-      if (!c || stack.has(key)) return undefined;
-      stack.add(key);
-      const parentId = c.parentKey ? resolveCol(c.parentKey, stack) : undefined;
-      let g = projects.find((x) => !claimed.has(x.id) && same(x.name, c.name) && (x.parentId || undefined) === parentId);
-      if (!g && parentId) {
-        g = projects.find((x) => !claimed.has(x.id) && same(x.name, c.name) && !x.parentId);
-        if (g) {
-          g.parentId = parentId;
-          reparented++;
-        }
+    const pathOfCol = (key: string) => {
+      const out: string[] = [];
+      const seen = new Set<string>();
+      let c = colByKey.get(key);
+      while (c && !seen.has(c.key)) {
+        seen.add(c.key);
+        out.unshift(c.name);
+        c = c.parentKey ? colByKey.get(c.parentKey) : undefined;
       }
+      return out;
+    };
+    const ensureProject = (name: string) => {
+      let g = projects.find((x) => same(x.name, name));
       if (!g) {
-        const parentColor = projects.find((x) => x.id === parentId)?.color;
-        g = { id: uid(), name: c.name, description: '', color: parentColor || GROUP_COLORS[projects.length % GROUP_COLORS.length], createdAt: nowIso(), parentId };
+        g = { id: uid(), name, description: '', color: GROUP_COLORS[projects.length % GROUP_COLORS.length], createdAt: nowIso() };
         projects.push(g);
         createdProjects++;
       }
-      claimed.add(g.id);
-      colToProject.set(key, g.id);
-      return g.id;
+      return g;
     };
-    if (collectionsAsProjects) for (const c of colsTree) resolveCol(c.key);
-    const projectsOf = (it: ZoteroItem) => (collectionsAsProjects ? (it.collectionKeys.map((k) => colToProject.get(k)).filter(Boolean) as string[]) : []);
-    const ensure = (list: typeof projects, name: string) => {
-      let g = list.find((x) => same(x.name, name) && !x.parentId) ?? list.find((x) => same(x.name, name));
+    const ensureTheme = (name: string, projectId: string | undefined, color?: string) => {
+      let g = themes.find((x) => same(x.name, name) && (x.projectId || undefined) === projectId);
       if (!g) {
-        g = { id: uid(), name, description: '', color: GROUP_COLORS[list.length % GROUP_COLORS.length], createdAt: nowIso() };
-        list.push(g);
+        g = { id: uid(), name, description: '', color: color || GROUP_COLORS[themes.length % GROUP_COLORS.length], createdAt: nowIso(), ...(projectId ? { projectId } : {}) };
+        themes.push(g);
+        createdThemes++;
       }
       return g.id;
     };
+    if (collectionsAsProjects)
+      for (const c of colsTree) {
+        const path = pathOfCol(c.key);
+        if (!path.length) continue;
+        const proj = ensureProject(path[0]);
+        colTarget.set(c.key, path.length > 1 ? { project: proj.id, theme: ensureTheme(path.slice(1).join(' › '), proj.id, proj.color) } : { project: proj.id });
+      }
+    const targetsOf = (it: ZoteroItem) => (collectionsAsProjects ? (it.collectionKeys.map((k) => colTarget.get(k)).filter(Boolean) as { project: string; theme?: string }[]) : []);
+    const extra = extraProject.trim() ? ensureProject(extraProject.trim()).id : '';
+    const projectsOf = (it: ZoteroItem) => [...new Set([...targetsOf(it).map((t) => t.project), ...(extra ? [extra] : [])])];
+    const themesOfItem = (it: ZoteroItem) => [
+      ...new Set([...(targetsOf(it).map((t) => t.theme).filter(Boolean) as string[]), ...(tagsAsThemes ? it.tags.map((t) => ensureTheme(t, undefined)) : [])]),
+    ];
     const newArticles: Article[] = [];
     let pdfs = 0;
     let missing = 0;
@@ -223,10 +230,8 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         doi: it.doi,
         url: it.url,
         abstract: it.abstract,
-        projectIds: [
-          ...new Set([...projectsOf(it), ...(extraProject.trim() ? [ensure(projects, extraProject.trim())] : [])]),
-        ],
-        themeIds: tagsAsThemes ? it.tags.map((t) => ensure(themes, t)) : [],
+        projectIds: projectsOf(it),
+        themeIds: themesOfItem(it),
       });
       const hit = matches.get(it.ref);
       if (hit) {
@@ -256,12 +261,16 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         missing++;
       }
     }
-    // artigos já existentes: garante que estejam nos projetos das suas coleções
-    const extraMembership = new Map<string, string[]>();
+    // artigos já existentes: garante que estejam nos projetos e temas das suas coleções
+    const extraMembership = new Map<string, { p: string[]; t: string[] }>();
     for (const it of items.filter(isDup)) {
       const ex = existingOf(it);
-      const add = [...projectsOf(it), ...(extraProject.trim() ? [ensure(projects, extraProject.trim())] : [])];
-      if (ex && add.length) extraMembership.set(ex.id, [...(extraMembership.get(ex.id) || []), ...add]);
+      const p = projectsOf(it);
+      const t = targetsOf(it).map((x) => x.theme).filter(Boolean) as string[];
+      if (ex && (p.length || t.length)) {
+        const cur = extraMembership.get(ex.id) || { p: [], t: [] };
+        extraMembership.set(ex.id, { p: [...cur.p, ...p], t: [...cur.t, ...t] });
+      }
     }
     update((l: Library) => ({
       ...l,
@@ -273,7 +282,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
           let next = a;
           if (attached.has(a.id)) next = { ...next, pdfFile: attached.get(a.id), numPages: undefined, lastPage: 1, maxPage: 0, readPages: [], textEndPage: undefined, textEndSource: undefined, readingSeconds: 0 };
           const add = extraMembership.get(a.id);
-          if (add) next = { ...next, projectIds: [...new Set([...next.projectIds, ...add])] };
+          if (add) next = { ...next, projectIds: [...new Set([...next.projectIds, ...add.p])], themeIds: [...new Set([...next.themeIds, ...add.t])] };
           return next;
         }),
       ],
@@ -282,7 +291,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
     const parts = [`${newArticles.length} artigos novos importados (${pdfs} com PDF).`];
     if (attached.size) parts.push(`${attached.size} artigos que já estavam na biblioteca receberam o PDF.`);
     if (createdProjects) parts.push(`${createdProjects} projetos criados.`);
-    if (reparented) parts.push(`${reparented} projetos existentes foram organizados dentro das suas pastas-mãe.`);
+    if (createdThemes) parts.push(`${createdThemes} temas criados.`);
     if (missing) parts.push(`${missing} PDFs citados no .rdf não foram encontrados na pasta.`);
     setDone(parts.join(' '));
   };
@@ -365,8 +374,7 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
           </ul>
           <label className="check-line">
             <input type="checkbox" checked={collectionsAsProjects} onChange={(e) => setCAP(e.target.checked)} />
-            Transformar coleções do Zotero em projetos ({colsTree.length}
-            {subCount ? `, ${subCount} delas dentro de outras — a hierarquia é mantida` : ''})
+            Usar as coleções do Zotero: pastas principais viram projetos ({colsTree.length - subCount}) e subpastas viram temas dentro deles ({subCount})
           </label>
           <label className="check-line">
             <input type="checkbox" checked={tagsAsThemes} onChange={(e) => setTAT(e.target.checked)} />

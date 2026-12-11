@@ -182,7 +182,9 @@ export interface Group {
   description: string;
   color: string;
   createdAt: string;
-  /** só projetos: projeto-mãe (hierarquia como as coleções do Zotero) */
+  /** só temas: projeto ao qual o tema pertence (vazio = tema geral) */
+  projectId?: string;
+  /** versões antigas: subprojetos (migrados para temas ao abrir) */
   parentId?: string;
 }
 

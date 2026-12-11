@@ -1,66 +1,75 @@
-import type { Article, Group } from './types';
+import type { Article, Group, Library } from './types';
 
-/** Projetos em ordem de árvore (pais antes dos filhos, irmãos em ordem alfabética), com a profundidade. */
-export function projectTree(projects: Group[]): { g: Group; depth: number }[] {
-  const ids = new Set(projects.map((p) => p.id));
-  const kids = new Map<string, Group[]>();
-  for (const p of projects) {
-    const parent = p.parentId && ids.has(p.parentId) ? p.parentId : '';
-    kids.set(parent, [...(kids.get(parent) || []), p]);
-  }
-  for (const list of kids.values()) list.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  const out: { g: Group; depth: number }[] = [];
-  const seen = new Set<string>();
-  const walk = (parent: string, depth: number) => {
-    for (const g of kids.get(parent) || []) {
-      if (seen.has(g.id)) continue;
-      seen.add(g.id);
-      out.push({ g, depth });
-      walk(g.id, depth + 1);
+export const byName = (a: Group, b: Group) => a.name.localeCompare(b.name, 'pt-BR');
+
+export const sortedProjects = (lib: Pick<Library, 'projects'>) => [...lib.projects].sort(byName);
+
+/** Temas de um projeto (ou, com `null`, os temas gerais, sem projeto). */
+export const themesOf = (themes: Group[], projectId: string | null) =>
+  themes.filter((t) => (t.projectId || null) === projectId).sort(byName);
+
+export function themeLabel(lib: Pick<Library, 'projects'>, t: Group) {
+  const p = t.projectId ? lib.projects.find((x) => x.id === t.projectId) : undefined;
+  return p ? `${p.name} › ${t.name}` : t.name;
+}
+
+export const inProject = (a: Article, id: string) => a.projectIds.includes(id);
+
+/** Garante que o artigo esteja nos projetos dos temas que ele tem. */
+export function fixMembership<T extends Pick<Article, 'projectIds' | 'themeIds'>>(a: T, themes: Group[]): T {
+  const need = a.themeIds.map((id) => themes.find((t) => t.id === id)?.projectId).filter((p): p is string => !!p && !a.projectIds.includes(p));
+  return need.length ? { ...a, projectIds: [...new Set([...a.projectIds, ...need])] } : a;
+}
+
+/**
+ * Versões anteriores tinham projetos com subprojetos (como as pastas do Zotero).
+ * Agora: a pasta de cima é o projeto e as subpastas viram temas dentro dele.
+ */
+export function migrateProjectHierarchy(lib: Library): Library {
+  const byId = new Map(lib.projects.map((p) => [p.id, p]));
+  const pathOf = (p: Group) => {
+    const out: Group[] = [p];
+    const seen = new Set([p.id]);
+    let cur = p;
+    while (cur.parentId && byId.has(cur.parentId) && !seen.has(cur.parentId)) {
+      cur = byId.get(cur.parentId)!;
+      seen.add(cur.id);
+      out.unshift(cur);
     }
+    return out;
   };
-  walk('', 0);
-  return out;
-}
-
-export const childrenOf = (projects: Group[], id: string) => projects.filter((p) => p.parentId === id);
-
-/** O próprio projeto e todos os subprojetos abaixo dele. */
-export function descendants(projects: Group[], id: string): Set<string> {
-  const out = new Set<string>([id]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const p of projects) {
-      if (p.parentId && out.has(p.parentId) && !out.has(p.id)) {
-        out.add(p.id);
-        grew = true;
+  const sub = lib.projects.filter((p) => p.parentId && byId.has(p.parentId));
+  if (!sub.length && !lib.projects.some((p) => p.parentId)) return lib;
+  const rootOf = new Map<string, string>();
+  const newThemes: Group[] = [];
+  for (const p of sub) {
+    const path = pathOf(p);
+    rootOf.set(p.id, path[0].id);
+    newThemes.push({
+      id: p.id,
+      name: path.slice(1).map((g) => g.name).join(' › '),
+      description: p.description,
+      color: p.color,
+      createdAt: p.createdAt,
+      projectId: path[0].id,
+    });
+  }
+  const projects = lib.projects.filter((p) => !rootOf.has(p.id)).map(({ parentId: _drop, ...p }) => p as Group);
+  return {
+    ...lib,
+    projects,
+    themes: [...lib.themes, ...newThemes],
+    articles: lib.articles.map((a) => {
+      if (!a.projectIds.some((id) => rootOf.has(id))) return a;
+      const proj = new Set<string>();
+      const th = new Set(a.themeIds);
+      for (const id of a.projectIds) {
+        if (rootOf.has(id)) {
+          proj.add(rootOf.get(id)!);
+          th.add(id);
+        } else proj.add(id);
       }
-    }
-  }
-  return out;
-}
-
-export function pathOf(projects: Group[], id: string): Group[] {
-  const out: Group[] = [];
-  const seen = new Set<string>();
-  let cur = projects.find((p) => p.id === id);
-  while (cur && !seen.has(cur.id)) {
-    seen.add(cur.id);
-    out.unshift(cur);
-    cur = cur.parentId ? projects.find((p) => p.id === cur!.parentId) : undefined;
-  }
-  return out;
-}
-
-export const pathLabel = (projects: Group[], id: string) =>
-  pathOf(projects, id)
-    .map((g) => g.name)
-    .join(' › ');
-
-/** O artigo está no projeto (ou, com `withSub`, em algum subprojeto dele)? */
-export function inProject(a: Article, projects: Group[], id: string, withSub = true) {
-  if (!withSub) return a.projectIds.includes(id);
-  const set = descendants(projects, id);
-  return a.projectIds.some((p) => set.has(p));
+      return { ...a, projectIds: [...proj], themeIds: [...th] };
+    }),
+  };
 }

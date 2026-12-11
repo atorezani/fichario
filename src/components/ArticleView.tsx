@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, Check, Circle, Clock, XCircle, ExternalLink, FileUp, Link2, Plus, Star, Trash2 } from 'lucide-react';
 import PdfViewer from './PdfViewer';
-import { ArticleChips, AutoText, CopyButton, Cover, Empty, GroupPicker, ProgressRing, RichTitle } from './ui';
+import { ArticleChips, AutoText, CopyButton, Cover, Empty, Organizer, ProgressRing, RichTitle } from './ui';
 import MetadataForm, { fromDraft, toDraft } from './MetadataForm';
 import type { Article, Category, Note, Status } from '../lib/types';
 import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, FICHAMENTO_GROUPS, STAGE_ORDER, STATUS_LABEL, categoryInfo } from '../lib/types';
@@ -246,12 +246,9 @@ function SideSummary({ article, setStatus, questionCount }: { article: Article; 
       <StageCard article={article} setStatus={setStatus} questionCount={questionCount} />
       <div className="card">
         <div className="card-head">
-          <h3>Organização</h3>
+          <h3>Projetos e temas</h3>
         </div>
-        <span className="field-label">Projetos</span>
-        <GroupPicker kind="projects" value={article.projectIds} onChange={(projectIds) => updateArticle(article.id, { projectIds })} />
-        <span className="field-label mt">Temas</span>
-        <GroupPicker kind="themes" value={article.themeIds} onChange={(themeIds) => updateArticle(article.id, { themeIds })} />
+        <Organizer projectIds={article.projectIds} themeIds={article.themeIds} onChange={(v) => updateArticle(article.id, v)} />
       </div>
       <SideSummaryRefs article={article} />
       {article.abstract && (

@@ -15,7 +15,7 @@ export default function AnnotationsView() {
   const [q, setQ] = useState('');
 
   const items = lib.articles
-    .filter((a) => !project || inProject(a, lib.projects, project))
+    .filter((a) => !project || inProject(a, project))
     .flatMap((a) => [
       ...a.highlights.map((h) => ({ kind: 'h' as const, id: h.id, text: h.text, comment: h.comment, cat: h.category as Category | 'geral', page: h.page, at: h.createdAt, article: a })),
       ...a.notes.map((n) => ({ kind: 'n' as const, id: n.id, text: n.text, comment: '', cat: n.category, page: 0, at: n.updatedAt, article: a })),

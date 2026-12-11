@@ -2358,3 +2358,72 @@ blockquote {
 .fich-group textarea {
   background: #fff;
 }
+
+/* ---------- projetos e temas do artigo ---------- */
+.organizer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.org-proj {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--c);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.org-proj-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+}
+.org-proj-head .dot {
+  background: var(--c);
+}
+.org-proj-head .icon-btn {
+  margin-left: auto;
+}
+.tree-tag {
+  color: var(--c);
+  flex: none;
+}
+.tree-row.is-project .tree-name {
+  font-weight: 600;
+}
+.side-tag {
+  opacity: 0.7;
+  flex: none;
+}
+.theme-section {
+  margin-bottom: 28px;
+}
+.theme-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--c);
+}
+.theme-section-head .dot {
+  background: var(--c);
+}
+.theme-section-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.theme-section-head .btn {
+  margin-left: auto;
+}
+.subprojects .chip.on {
+  outline: 2px solid var(--c, var(--accent));
+  outline-offset: 1px;
+  font-weight: 600;
+}
+.organizer .dropdown {
+  left: auto;
+  right: 0;
+}

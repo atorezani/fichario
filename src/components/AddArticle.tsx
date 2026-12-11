@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { pdfjs } from '../lib/pdf';
 import { FileUp, Loader2, Search } from 'lucide-react';
-import { Modal, GroupPicker } from './ui';
+import { Modal, Organizer } from './ui';
 import MetadataForm, { emptyDraft, fromDraft, toDraft, type MetaDraft } from './MetadataForm';
 import { fetchByDoi } from '../lib/citation';
 import { savePdf } from '../lib/storage';
@@ -134,12 +134,15 @@ export default function AddArticle({ onClose, defaultProject }: { onClose: () =>
           <MetadataForm value={draft} onChange={setDraft} />
           <div className="form-grid">
             <div className="span-2">
-              <span className="field-label">Projetos</span>
-              <GroupPicker kind="projects" value={projectIds} onChange={setProjectIds} />
-            </div>
-            <div className="span-2">
-              <span className="field-label">Temas</span>
-              <GroupPicker kind="themes" value={themeIds} onChange={setThemeIds} />
+              <span className="field-label">Projetos e temas</span>
+              <Organizer
+                projectIds={projectIds}
+                themeIds={themeIds}
+                onChange={(v) => {
+                  setProjectIds(v.projectIds);
+                  setThemeIds(v.themeIds);
+                }}
+              />
             </div>
           </div>
         </>

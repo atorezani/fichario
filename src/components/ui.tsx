@@ -4,7 +4,7 @@ import type { Article, Group } from '../lib/types';
 import { GROUP_COLORS, STATUS_LABEL } from '../lib/types';
 import { navigate, useStore } from '../store';
 import { inlineHtml, normalize, plain, progressOf, shortAuthors } from '../lib/util';
-import { pathLabel, projectTree } from '../lib/groups';
+import { byName, sortedProjects, themeLabel, themesOf } from '../lib/groups';
 
 /** Título com itálico/negrito/sobrescrito preservados (ex.: nomes de espécies). */
 export function RichTitle({ text, max }: { text: string; max?: number }) {
@@ -63,10 +63,28 @@ export function ArticleChips({ article, limit = 3 }: { article: Article; limit?:
   );
 }
 
-/** Seleciona projetos ou temas, criando novos na hora. */
-export function GroupPicker({ kind, value, onChange }: { kind: 'projects' | 'themes'; value: string[]; onChange: (ids: string[]) => void }) {
+/**
+ * Seleciona projetos ou temas, criando novos na hora.
+ * Para temas, `projectId` limita aos temas daquele projeto (`null` = temas gerais) e os novos já nascem nele.
+ */
+export function GroupPicker({
+  kind,
+  value,
+  onChange,
+  projectId,
+  showSelected = true,
+  addLabel,
+}: {
+  kind: 'projects' | 'themes';
+  value: string[];
+  onChange: (ids: string[]) => void;
+  projectId?: string | null;
+  showSelected?: boolean;
+  addLabel?: string;
+}) {
   const { lib, addGroup } = useStore();
-  const groups = lib[kind];
+  const scoped = kind === 'themes' && projectId !== undefined;
+  const groups = scoped ? themesOf(lib.themes, projectId) : lib[kind];
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -76,24 +94,28 @@ export function GroupPicker({ kind, value, onChange }: { kind: 'projects' | 'the
     return () => document.removeEventListener('mousedown', h);
   }, []);
   const selected = value.map((id) => groups.find((g) => g.id === id)).filter(Boolean) as Group[];
-  const isProj = kind === 'projects';
-  const label = (g: Group) => (isProj ? pathLabel(groups, g.id) : g.name);
-  const ordered = isProj ? projectTree(groups).map((x) => x.g) : [...groups].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const label = (g: Group) => (kind === 'themes' && !scoped ? themeLabel(lib, g) : g.name);
+  const ordered = [...groups].sort(byName);
   const options = ordered.filter((g) => !value.includes(g.id) && normalize(label(g)).includes(normalize(q)));
   const exact = groups.some((g) => g.name.toLowerCase() === q.trim().toLowerCase());
+  const parentColor = scoped && projectId ? lib.projects.find((p) => p.id === projectId)?.color : undefined;
   const create = () => {
-    const g = addGroup(kind, { name: q.trim(), description: '', color: GROUP_COLORS[groups.length % GROUP_COLORS.length] });
+    const g = addGroup(kind, {
+      name: q.trim(),
+      description: '',
+      color: parentColor || GROUP_COLORS[lib[kind].length % GROUP_COLORS.length],
+      ...(scoped && projectId ? { projectId } : {}),
+    });
     onChange([...value, g.id]);
     setQ('');
   };
   return (
     <div className="picker" ref={ref}>
-      {selected.map((g) => (
-        <GroupChip key={g.id} group={g} title={label(g)} onRemove={() => onChange(value.filter((x) => x !== g.id))} />
-      ))}
+      {showSelected &&
+        selected.map((g) => <GroupChip key={g.id} group={g} title={label(g)} onRemove={() => onChange(value.filter((x) => x !== g.id))} />)}
       <div className="picker-add">
         <button className="chip add" onClick={() => setOpen((o) => !o)}>
-          <Plus size={12} /> {kind === 'projects' ? 'Projeto' : 'Tema'}
+          <Plus size={12} /> {addLabel || (kind === 'projects' ? 'Projeto' : 'Tema')}
         </button>
         {open && (
           <div className="dropdown">
@@ -133,7 +155,9 @@ export function GroupPicker({ kind, value, onChange }: { kind: 'projects' | 'the
                   <Plus size={14} /> Criar “{q.trim()}”
                 </button>
               )}
-              {!options.length && !q.trim() && <div className="dropdown-empty">Digite para criar o primeiro.</div>}
+              {!options.length && !q.trim() && (
+                <div className="dropdown-empty">{scoped && projectId ? 'Digite para criar um tema neste projeto.' : 'Digite para criar o primeiro.'}</div>
+              )}
             </div>
           </div>
         )}
@@ -295,29 +319,84 @@ export function Highlight({ text, query }: { text: string; query: string }) {
   return <>{out}</>;
 }
 
-/** Lista suspensa de projetos em árvore (com recuo para subprojetos). */
-export function ProjectSelect({
-  value,
-  onChange,
-  allLabel = 'Todos os projetos',
-  exclude,
-}: {
-  value: string;
-  onChange: (id: string) => void;
-  allLabel?: string;
-  exclude?: Set<string>;
-}) {
+/** Lista suspensa de projetos. */
+export function ProjectSelect({ value, onChange, allLabel = 'Todos os projetos' }: { value: string; onChange: (id: string) => void; allLabel?: string }) {
   const { lib } = useStore();
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Projeto">
       <option value="">{allLabel}</option>
-      {projectTree(lib.projects)
-        .filter(({ g }) => !exclude?.has(g.id))
-        .map(({ g, depth }) => (
-          <option key={g.id} value={g.id}>
-            {'\u00A0\u00A0\u00A0'.repeat(depth) + (depth ? '└ ' : '') + g.name}
-          </option>
-        ))}
+      {sortedProjects(lib).map((g) => (
+        <option key={g.id} value={g.id}>
+          {g.name}
+        </option>
+      ))}
     </select>
+  );
+}
+
+/** Opções de temas agrupadas por projeto (para usar dentro de um <select>). */
+export function ThemeOptions({ project, prefix = '', exclude }: { project?: string; prefix?: string; exclude?: (id: string) => boolean }) {
+  const { lib } = useStore();
+  const opt = (t: Group) =>
+    exclude?.(t.id) ? null : (
+      <option key={t.id} value={prefix + t.id}>
+        {t.name}
+      </option>
+    );
+  if (project) return <>{themesOf(lib.themes, project).map(opt)}</>;
+  const general = themesOf(lib.themes, null);
+  return (
+    <>
+      {sortedProjects(lib).map((p) => {
+        const list = themesOf(lib.themes, p.id).filter((t) => !exclude?.(t.id));
+        return list.length ? (
+          <optgroup key={p.id} label={p.name}>
+            {list.map(opt)}
+          </optgroup>
+        ) : null;
+      })}
+      {general.some((t) => !exclude?.(t.id)) && <optgroup label="Temas gerais">{general.map(opt)}</optgroup>}
+    </>
+  );
+}
+
+/** Projetos do artigo e, dentro de cada um, os temas daquele projeto. */
+export function Organizer({
+  projectIds,
+  themeIds,
+  onChange,
+}: {
+  projectIds: string[];
+  themeIds: string[];
+  onChange: (v: { projectIds: string[]; themeIds: string[] }) => void;
+}) {
+  const { lib } = useStore();
+  const projects = projectIds.map((id) => lib.projects.find((p) => p.id === id)).filter(Boolean) as Group[];
+  return (
+    <div className="organizer">
+      {projects.sort(byName).map((p) => (
+        <div key={p.id} className="org-proj" style={{ '--c': p.color } as React.CSSProperties}>
+          <div className="org-proj-head">
+            <span className="dot" />
+            <b>{p.name}</b>
+            <button
+              className="icon-btn sm"
+              aria-label={`Tirar do projeto ${p.name}`}
+              title="Tirar deste projeto (e dos temas dele)"
+              onClick={() => {
+                const own = new Set(themesOf(lib.themes, p.id).map((t) => t.id));
+                onChange({ projectIds: projectIds.filter((x) => x !== p.id), themeIds: themeIds.filter((t) => !own.has(t)) });
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <GroupPicker kind="themes" projectId={p.id} value={themeIds} onChange={(t) => onChange({ projectIds, themeIds: t })} />
+        </div>
+      ))}
+      <GroupPicker kind="projects" showSelected={false} value={projectIds} onChange={(ids) => onChange({ projectIds: ids, themeIds })} />
+      <span className="field-label mt">Temas gerais (fora de projetos)</span>
+      <GroupPicker kind="themes" projectId={null} value={themeIds} onChange={(t) => onChange({ projectIds, themeIds: t })} />
+    </div>
   );
 }

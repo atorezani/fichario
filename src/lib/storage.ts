@@ -1,6 +1,7 @@
 import { get, set, del } from 'idb-keyval';
 import { LEGACY_DATA_FIELDS, emptyLibrary, type Library } from './types';
 import { today } from './util';
+import { migrateProjectHierarchy } from './groups';
 
 const DATA_FILE = 'fichario.json';
 const PDF_DIR = 'pdfs';
@@ -93,7 +94,18 @@ export async function loadLibrary(): Promise<Library> {
     }
     return a;
   });
-  return lib;
+  const migrated = migrateProjectHierarchy(lib);
+  if (migrated !== lib) {
+    // guarda uma cópia do arquivo como estava antes da reorganização e grava no formato novo
+    try {
+      const bdir = await root.getDirectoryHandle(BACKUP_DIR, { create: true });
+      await writeFile(bdir, `fichario-antes-de-projetos-e-temas-${today()}.json`, txt);
+    } catch (e) {
+      console.warn('Falha ao gravar a cópia anterior', e);
+    }
+    await saveLibrary(migrated);
+  }
+  return migrated;
 }
 
 let lastBackupDay = '';

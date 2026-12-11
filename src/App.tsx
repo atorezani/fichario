@@ -164,7 +164,7 @@ function Shell() {
       body = <ProjectsView />;
       break;
     case 'temas':
-      body = <GroupsView kind="themes" />;
+      body = <GroupsView />;
       break;
     case 'anotacoes':
       body = <AnnotationsView />;
@@ -196,7 +196,7 @@ function Shell() {
                 <span>{n.label}</span>
                 {!!n.badge && <span className="badge">{n.badge}</span>}
               </button>
-              {n.view === 'projetos' && <SidebarProjects activeId={route.view === 'biblioteca' ? route.params.get('projeto') || '' : ''} />}
+              {n.view === 'projetos' && <SidebarProjects activeProject={route.view === 'biblioteca' ? route.params.get('projeto') || '' : ''} activeTheme={route.view === 'biblioteca' ? route.params.get('tema') || '' : ''} />}
             </div>
           ))}
         </nav>

@@ -3,6 +3,7 @@ import type { Article, Connection, Group, Library, Question } from './lib/types'
 import { saveLibrary, deletePdf } from './lib/storage';
 import { nowIso, today, uid } from './lib/util';
 import { newQuestionSchedule } from './lib/srs';
+import { fixMembership } from './lib/groups';
 
 type SaveState = 'saved' | 'saving' | 'error';
 
@@ -90,11 +91,11 @@ function useStoreValue(initial: Library) {
         update((l) => ({
           ...l,
           articles: l.articles.map((a) =>
-            a.id === id ? { ...a, ...(typeof patch === 'function' ? patch(a) : patch), ...(touch ? { updatedAt: nowIso() } : {}) } : a,
+            a.id === id ? fixMembership({ ...a, ...(typeof patch === 'function' ? patch(a) : patch), ...(touch ? { updatedAt: nowIso() } : {}) }, l.themes) : a,
           ),
         })),
       updateArticles: (ids: Set<string>, fn: (a: Article) => Partial<Article>) =>
-        update((l) => ({ ...l, articles: l.articles.map((a) => (ids.has(a.id) ? { ...a, ...fn(a), updatedAt: nowIso() } : a)) })),
+        update((l) => ({ ...l, articles: l.articles.map((a) => (ids.has(a.id) ? fixMembership({ ...a, ...fn(a), updatedAt: nowIso() }, l.themes) : a)) })),
       deleteArticle: (id: string) =>
         update((l) => {
           const a = l.articles.find((x) => x.id === id);
@@ -112,15 +113,19 @@ function useStoreValue(initial: Library) {
         return group;
       },
       updateGroup: (kind: 'projects' | 'themes', id: string, patch: Partial<Group>) =>
-        update((l) => ({ ...l, [kind]: l[kind].map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
+        update((l) => {
+          const next = { ...l, [kind]: l[kind].map((g) => (g.id === id ? { ...g, ...patch } : g)) };
+          // tema trocou de projeto → os artigos dele entram no novo projeto
+          return kind === 'themes' ? { ...next, articles: next.articles.map((a) => fixMembership(a, next.themes)) } : next;
+        }),
       deleteGroup: (kind: 'projects' | 'themes', id: string) =>
         update((l) => {
           const field = kind === 'projects' ? 'projectIds' : 'themeIds';
-          const removed = l[kind].find((g) => g.id === id);
           return {
             ...l,
-            // subprojetos sobem um nível
-            [kind]: l[kind].filter((g) => g.id !== id).map((g) => (g.parentId === id ? { ...g, parentId: removed?.parentId } : g)),
+            [kind]: l[kind].filter((g) => g.id !== id),
+            // temas do projeto excluído viram temas gerais
+            ...(kind === 'projects' ? { themes: l.themes.map((t) => (t.projectId === id ? { ...t, projectId: undefined } : t)) } : {}),
             articles: l.articles.map((a) => (a[field].includes(id) ? { ...a, [field]: a[field].filter((x) => x !== id) } : a)),
           };
         }),

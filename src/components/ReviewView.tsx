@@ -4,12 +4,11 @@ import { Empty, ProgressBar, ProjectSelect, RichTitle } from './ui';
 import { GRADES, isDue, nextRevisit, previewInterval, schedule, REVISIT_STEPS } from '../lib/srs';
 import { addDays, formatDate, today } from '../lib/util';
 import { navigate, useStore } from '../store';
-import { descendants } from '../lib/groups';
 
 export default function ReviewView() {
   const { lib, updateQuestion, updateArticle, logReview } = useStore();
   const [project, setProject] = useState('');
-  const projSet = project ? descendants(lib.projects, project) : null;
+  const projSet = project ? new Set([project]) : null;
   const artIn = (a?: { projectIds: string[] }) => !projSet || !!a?.projectIds.some((x) => projSet.has(x));
   const inProject = (articleId: string) => artIn(lib.articles.find((a) => a.id === articleId));
 
