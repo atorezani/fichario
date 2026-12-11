@@ -149,6 +149,12 @@ export default function AddArticle({ onClose, defaultProject }: { onClose: () =>
       )}
 
       <div className="modal-foot">
+        {hasMeta && (
+          <label className={'btn ghost foot-pdf' + (pdf ? ' has' : '')} title={pdf ? 'Trocar o PDF' : 'Anexar o PDF agora (também dá para anexar depois, na aba Ler PDF)'}>
+            <input type="file" accept="application/pdf" hidden onChange={(e) => setPdf(e.target.files?.[0] ?? null)} />
+            <FileUp size={15} /> {pdf ? <span className="foot-pdf-name">{pdf.name}</span> : 'Anexar PDF'}
+          </label>
+        )}
         <button className="btn ghost" onClick={onClose}>
           Cancelar
         </button>

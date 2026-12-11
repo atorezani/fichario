@@ -2451,3 +2451,17 @@ blockquote {
 .group-card-head .dot {
   flex: none;
 }
+.foot-pdf {
+  margin-right: auto;
+  max-width: 50%;
+}
+.foot-pdf.has {
+  color: var(--accent-strong);
+  border-color: #9fd3c8;
+  background: var(--accent-soft);
+}
+.foot-pdf-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
