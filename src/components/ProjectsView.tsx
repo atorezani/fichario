@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, FolderKanban, Pencil, Plus, Tag, Trash2 } from 'lucide-react';
+import { fichamentoCompletion } from '../lib/util';
 import { Empty, Modal, ProgressBar, ProjectSelect } from './ui';
 import { GROUP_COLORS, type Article, type Group } from '../lib/types';
 import { sortedProjects, themesOf } from '../lib/groups';
@@ -59,10 +60,7 @@ function statsOf(arts: Article[]) {
 
 export default function ProjectsView() {
   const { lib, addGroup, updateGroup, deleteGroup } = useStore();
-  const { collapsed, toggle, setAll } = useCollapsed();
   const [editing, setEditing] = useState<EditState | null>(null);
-  const rows = treeRows(lib, collapsed);
-  const withThemes = lib.projects.filter((p) => themesOf(lib.themes, p.id).length);
 
   return (
     <div className="page">
@@ -84,68 +82,82 @@ export default function ProjectsView() {
           <Empty icon={<FolderKanban />} title="Nenhum projeto ainda" />
         </div>
       ) : (
-        <div className="card tree-card">
-          {withThemes.length > 0 && (
-            <div className="tree-tools">
-              <button className="link small" onClick={() => setAll(new Set())}>
-                Expandir tudo
-              </button>
-              <button className="link small" onClick={() => setAll(new Set(withThemes.map((p) => p.id)))}>
-                Recolher tudo
-              </button>
-            </div>
-          )}
-          {rows.map((r) => {
-            const { g, kind } = r;
-            const isProj = kind === 'projects';
-            const themes = isProj ? themesOf(lib.themes, g.id) : [];
-            const arts = lib.articles.filter((a) => (isProj ? a.projectIds : a.themeIds).includes(g.id));
+        <div className="group-grid">
+          {sortedProjects(lib).map((g) => {
+            const themes = themesOf(lib.themes, g.id);
+            const arts = lib.articles.filter((a) => a.projectIds.includes(g.id));
             const st = statsOf(arts);
-            const noTheme = isProj && themes.length ? arts.filter((a) => !a.themeIds.some((t) => themes.some((x) => x.id === t))).length : 0;
+            const fich = arts.length ? arts.reduce((s, a) => s + fichamentoCompletion(a), 0) / arts.length : 0;
+            const hl = arts.reduce((s, a) => s + a.highlights.length, 0);
+            const noTheme = arts.filter((a) => !a.themeIds.some((t) => themes.some((x) => x.id === t))).length;
             return (
-              <div key={g.id} className={'tree-row' + (isProj ? ' is-project' : ' is-theme')} style={{ '--depth': isProj ? 0 : 1, '--c': g.color } as React.CSSProperties}>
-                {isProj ? (
-                  <button className={'tree-toggle' + (themes.length ? '' : ' hide')} onClick={() => themes.length && toggle(g.id)} aria-label={collapsed.has(g.id) ? 'Expandir' : 'Recolher'}>
-                    {collapsed.has(g.id) ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-                  </button>
-                ) : (
-                  <span className="tree-toggle hide" />
-                )}
-                {isProj ? <span className="dot" /> : <Tag size={13} className="tree-tag" />}
-                <button className="link tree-name" onClick={() => navigate(linkOf(r))} title={g.description || g.name}>
-                  {g.name}
-                </button>
-                <span className="muted small tree-count">
-                  {st.total} artigo{st.total !== 1 ? 's' : ''}
-                  {isProj && themes.length > 0 && ` · ${themes.length} tema${themes.length > 1 ? 's' : ''}`}
-                  {noTheme > 0 && ` · ${noTheme} sem tema`}
-                </span>
-                <div className="tree-progress" title={`${st.read} de ${st.total} concluídos`}>
-                  <ProgressBar value={st.total ? st.read / st.total : 0} />
-                </div>
-                <div className="tree-actions">
-                  {isProj && (
-                    <button className="icon-btn sm" onClick={() => setEditing({ kind: 'themes', projectId: g.id })} aria-label="Novo tema neste projeto" title="Novo tema neste projeto">
-                      <Plus size={14} />
+              <div key={g.id} className="card group-card project-card" style={{ '--c': g.color } as React.CSSProperties}>
+                <div className="group-card-head">
+                  <span className="dot lg" />
+                  <h3>
+                    <button className="link" onClick={() => navigate(`biblioteca?projeto=${g.id}`)}>
+                      {g.name.replace(/\//g, '/\u200B')}
                     </button>
-                  )}
-                  <button className="icon-btn sm" onClick={() => setEditing({ kind, group: g })} aria-label="Editar" title="Editar">
+                  </h3>
+                  <div className="spacer" />
+                  <button className="icon-btn sm" onClick={() => setEditing({ kind: 'themes', projectId: g.id })} aria-label="Novo tema neste projeto" title="Novo tema neste projeto">
+                    <Plus size={14} />
+                  </button>
+                  <button className="icon-btn sm" onClick={() => setEditing({ kind: 'projects', group: g })} aria-label="Editar projeto" title="Editar projeto">
                     <Pencil size={14} />
                   </button>
                   <button
                     className="icon-btn sm danger"
-                    aria-label="Excluir"
-                    title="Excluir"
+                    aria-label="Excluir projeto"
+                    title="Excluir projeto"
                     onClick={() =>
-                      confirm(
-                        isProj
-                          ? `Excluir o projeto “${g.name}”?${themes.length ? ' Os temas dele passam para “Temas gerais”.' : ''} Os artigos não serão apagados.`
-                          : `Excluir o tema “${g.name}”? Os artigos não serão apagados nem saem do projeto.`,
-                      ) && deleteGroup(kind, g.id)
+                      confirm(`Excluir o projeto “${g.name}”?${themes.length ? ' Os temas dele passam para “Temas gerais”.' : ''} Os artigos não serão apagados.`) &&
+                      deleteGroup('projects', g.id)
                     }
                   >
                     <Trash2 size={14} />
                   </button>
+                </div>
+                {g.description && <p className="small muted">{g.description}</p>}
+                <div className="group-stats">
+                  <span>
+                    <b>{st.total}</b> artigos
+                  </span>
+                  <span>
+                    <b>{st.read}</b> concluídos
+                  </span>
+                  <span>
+                    <b>{hl}</b> marcações
+                  </span>
+                </div>
+                <span className="small muted">Leitura</span>
+                <ProgressBar value={st.total ? st.read / st.total : 0} />
+                <span className="small muted">Fichamentos</span>
+                <ProgressBar value={fich} />
+                <div className="project-themes">
+                  <span className="small muted">
+                    {themes.length ? `${themes.length} tema${themes.length > 1 ? 's' : ''}` : 'Nenhum tema ainda'}
+                    {noTheme > 0 && themes.length > 0 && ` · ${noTheme} artigo${noTheme > 1 ? 's' : ''} sem tema`}
+                  </span>
+                  <div className="chips">
+                    {themes.map((t) => {
+                      const n = arts.filter((a) => a.themeIds.includes(t.id)).length;
+                      return (
+                        <button
+                          key={t.id}
+                          className="chip sm"
+                          style={{ '--c': t.color } as React.CSSProperties}
+                          onClick={() => navigate(`biblioteca?projeto=${g.id}&tema=${t.id}`)}
+                          title={t.description || t.name}
+                        >
+                          {t.name} <span className="muted">{n}</span>
+                        </button>
+                      );
+                    })}
+                    <button className="chip sm add" onClick={() => setEditing({ kind: 'themes', projectId: g.id })}>
+                      <Plus size={11} /> Tema
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -160,7 +172,6 @@ export default function ProjectsView() {
           onSave={(v) => {
             if (editing.group) updateGroup(editing.kind, editing.group.id, v);
             else addGroup(editing.kind, v);
-            if (v.projectId && collapsed.has(v.projectId)) toggle(v.projectId);
             setEditing(null);
           }}
         />

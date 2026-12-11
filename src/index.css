@@ -1091,7 +1091,7 @@ button.stat:hover {
   padding: 10px 12px;
   margin: 4px 0 0;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .abstract {
   font-size: 13.5px;
@@ -2426,4 +2426,32 @@ blockquote {
 .organizer .dropdown {
   left: auto;
   right: 0;
+}
+.project-themes {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.project-themes .chip {
+  cursor: pointer;
+}
+.side-tree {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.group-card-head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+.group-card-head .spacer {
+  display: none;
+}
+.group-card-head .icon-btn,
+.group-card-head .dot {
+  flex: none;
 }
