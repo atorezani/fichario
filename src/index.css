@@ -571,7 +571,7 @@ hr {
 }
 .dropdown {
   position: absolute;
-  z-index: 30;
+  z-index: 200;
   top: calc(100% + 6px);
   left: 0;
   width: 280px;
@@ -582,7 +582,7 @@ hr {
   padding: 8px;
 }
 .dropdown-list {
-  max-height: 220px;
+  max-height: var(--list-max, 220px);
   overflow-y: auto;
   margin-top: 6px;
   display: flex;
@@ -2422,10 +2422,6 @@ blockquote {
   outline: 2px solid var(--c, var(--accent));
   outline-offset: 1px;
   font-weight: 600;
-}
-.organizer .dropdown {
-  left: auto;
-  right: 0;
 }
 .project-themes {
   margin-top: 8px;

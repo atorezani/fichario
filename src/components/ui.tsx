@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Check, Copy, Plus, X } from 'lucide-react';
 import type { Article, Group } from '../lib/types';
 import { GROUP_COLORS, STATUS_LABEL } from '../lib/types';
@@ -93,6 +93,35 @@ export function GroupPicker({
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, []);
+  // a lista abre "solta" na tela, sempre visível: não é cortada pela janela ou pelo cartão onde está
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const W = 280;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - W - 8));
+      const below = window.innerHeight - r.bottom - 12;
+      const above = r.top - 12;
+      const up = below < 260 && above > below;
+      const room = Math.max(140, (up ? above : below) - 60);
+      setPos({
+        position: 'fixed',
+        left,
+        ...(up ? { bottom: window.innerHeight - r.top + 6, top: 'auto' } : { top: r.bottom + 6 }),
+        ['--list-max' as string]: `${Math.min(220, room)}px`,
+      });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
   const selected = value.map((id) => groups.find((g) => g.id === id)).filter(Boolean) as Group[];
   const label = (g: Group) => (kind === 'themes' && !scoped ? themeLabel(lib, g) : g.name);
   const ordered = [...groups].sort(byName);
@@ -114,11 +143,11 @@ export function GroupPicker({
       {showSelected &&
         selected.map((g) => <GroupChip key={g.id} group={g} title={label(g)} onRemove={() => onChange(value.filter((x) => x !== g.id))} />)}
       <div className="picker-add">
-        <button className="chip add" onClick={() => setOpen((o) => !o)}>
+        <button ref={btnRef} className="chip add" onClick={() => setOpen((o) => !o)}>
           <Plus size={12} /> {addLabel || (kind === 'projects' ? 'Projeto' : 'Tema')}
         </button>
         {open && (
-          <div className="dropdown">
+          <div className="dropdown" style={pos}>
             <input
               autoFocus
               placeholder={kind === 'projects' ? 'Buscar ou criar projeto…' : 'Buscar ou criar tema…'}
