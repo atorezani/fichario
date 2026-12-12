@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, Check, Circle, Clock, XCircle, ExternalLink, FileUp, Link2, Plus, Star, Trash2 } from 'lucide-react';
 import PdfViewer from './PdfViewer';
 import { NoteComposer, NotesList } from './Notes';
-import { ArticleChips, AutoText, CopyButton, Cover, Empty, Organizer, ProgressRing, RichTitle } from './ui';
+import { ArticleChips, AutoText, CopyButton, Cover, Empty, Organizer, ProgressRing, RichTitle, YearBadge, yearGap } from './ui';
 import MetadataForm, { fromDraft, toDraft } from './MetadataForm';
 import type { Article, NoteKind, Status } from '../lib/types';
 import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, FICHAMENTO_GROUPS, STAGE_ORDER, STATUS_LABEL, NOTE_KINDS } from '../lib/types';
@@ -61,7 +61,7 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
               <RichTitle text={article.title} />
             </h1>
             <div className="meta">
-              {shortAuthors(article.authors)} · {article.year || 's.d.'}
+              <YearBadge article={article} size="lg" /> {shortAuthors(article.authors)}
               {article.journal && <> · <i>{article.journal}</i></>}
               {article.doi && (
                 <>
@@ -459,8 +459,14 @@ function Connections({ article }: { article: Article }) {
   const [note, setNote] = useState('');
   const conns = lib.connections.filter((c) => c.from === article.id || c.to === article.id);
   const suggestions = suggestRelated(lib, article);
-  const others = lib.articles.filter((a) => a.id !== article.id).sort((a, b) => plain(a.title).localeCompare(plain(b.title), 'pt-BR'));
-  const title = (id: string) => lib.articles.find((a) => a.id === id)?.title || '(removido)';
+  const others = lib.articles.filter((a) => a.id !== article.id).sort((a, b) => (a.year || '9999').localeCompare(b.year || '9999') || plain(a.title).localeCompare(plain(b.title), 'pt-BR'));
+  const byId = (id: string) => lib.articles.find((a) => a.id === id);
+  // em ordem cronológica: os trabalhos anteriores primeiro
+  const sortedConns = [...conns].sort((x, y) => {
+    const ox = byId(x.from === article.id ? x.to : x.from)?.year || '9999';
+    const oy = byId(y.from === article.id ? y.to : y.from)?.year || '9999';
+    return ox.localeCompare(oy);
+  });
   return (
     <div className="two-col">
       <div className="card">
@@ -477,7 +483,7 @@ function Connections({ article }: { article: Article }) {
             <option value="">Escolha um artigo…</option>
             {others.map((a) => (
               <option key={a.id} value={a.id}>
-                {plain(a.title).slice(0, 90)} ({a.year})
+                {a.year || 's.d.'} · {plain(a.title).slice(0, 90)}
               </option>
             ))}
           </select>
@@ -495,16 +501,19 @@ function Connections({ article }: { article: Article }) {
           </button>
         </div>
         {!conns.length && <p className="muted small">Nenhuma conexão ainda.</p>}
-        {conns.map((c) => {
+        {sortedConns.map((c) => {
           const out = c.from === article.id;
           const other = out ? c.to : c.from;
+          const o = byId(other);
+          const gap = yearGap(article.year, o?.year);
           return (
             <div key={c.id} className="conn">
               <div>
                 <span className="muted small">{out ? `Este artigo ${c.type}` : `${c.type} este artigo:`}</span>
                 <button className="link conn-title" onClick={() => navigate(`artigo/${other}`)}>
-                  <RichTitle text={title(other)} />
+                  {o ? <YearBadge article={o} /> : null} <RichTitle text={o?.title || '(removido)'} />
                 </button>
+                {gap && <span className="muted small conn-gap">{gap}</span>}
                 {c.note && <p className="small">{c.note}</p>}
               </div>
               <button className="icon-btn sm danger" onClick={() => deleteConnection(c.id)} aria-label="Remover conexão">
@@ -523,7 +532,7 @@ function Connections({ article }: { article: Article }) {
         {suggestions.map((s) => (
           <div key={s.article.id} className="sugg">
             <button className="link conn-title" onClick={() => navigate(`artigo/${s.article.id}`)}>
-              <RichTitle text={s.article.title} />
+              <YearBadge article={s.article} /> <RichTitle text={s.article.title} />
             </button>
             <div className="muted small">
               {s.sharedThemes.map((t) => lib.themes.find((x) => x.id === t)?.name).join(', ')}

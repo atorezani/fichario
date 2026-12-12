@@ -278,7 +278,7 @@ export function ArticleRow({
           <RichTitle text={article.title} />
         </div>
         <div className="meta">
-          {shortAuthors(article.authors)} · {article.year || 's.d.'}
+          <YearBadge article={article} /> {shortAuthors(article.authors)}
           {article.journal && <> · <i>{article.journal}</i></>}
         </div>
         <ArticleChips article={article} />
@@ -346,6 +346,34 @@ export function Highlight({ text, query }: { text: string; query: string }) {
   }
   out.push(text.slice(i));
   return <>{out}</>;
+}
+
+/** Ano de publicação em destaque; sem ano, avisa (e leva aos dados do artigo para corrigir). */
+export function YearBadge({ article, size }: { article: Pick<Article, 'id' | 'year'>; size?: 'lg' }) {
+  const y = (article.year || '').trim();
+  if (y) return <span className={'year-badge' + (size ? ' ' + size : '')} title="Ano de publicação">{y}</span>;
+  return (
+    <button
+      className={'year-badge missing' + (size ? ' ' + size : '')}
+      title="Sem ano de publicação — clique para preencher"
+      onClick={(e) => {
+        e.stopPropagation();
+        navigate(`artigo/${article.id}/dados`);
+      }}
+    >
+      sem ano
+    </button>
+  );
+}
+
+/** "3 anos antes", "1 ano depois", "mesmo ano" — em relação ao artigo de referência. */
+export function yearGap(ref?: string, other?: string) {
+  const a = parseInt(ref || ''),
+    b = parseInt(other || '');
+  if (!a || !b) return '';
+  const d = b - a;
+  if (!d) return 'mesmo ano';
+  return `${Math.abs(d)} ano${Math.abs(d) > 1 ? 's' : ''} ${d < 0 ? 'antes' : 'depois'}`;
 }
 
 /** Lista suspensa de projetos. */
