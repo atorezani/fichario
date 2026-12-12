@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pdfjs } from '../lib/pdf';
 import 'pdfjs-dist/web/pdf_viewer.css';
-import { Clock, MessageSquare, NotebookPen, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Clock, MessageSquare, MoveHorizontal, NotebookPen, PanelRightClose, PanelRightOpen, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { getPref, setPref } from '../lib/prefs';
 import { NoteComposer, NotesList } from './Notes';
 import type { Article, Category, Highlight, Rect } from '../lib/types';
 import { CATEGORIES, categoryInfo } from '../lib/types';
@@ -60,7 +61,16 @@ export default function PdfViewer({ article }: { article: Article }) {
   const { updateArticle } = useStore();
   const [doc, setDoc] = useState<PDFDoc | null>(null);
   const [error, setError] = useState('');
-  const [scale, setScale] = useState(1.3);
+  // zoom: "ajustar à largura" (padrão) ou um valor fixo escolhido por você
+  const [fit, setFit] = useState(() => getPref('zoom', 'fit') === 'fit');
+  const [scale, setScale] = useState(() => {
+    const v = parseFloat(getPref('zoom', 'fit'));
+    return v > 0 ? v : 1.3;
+  });
+  // painel lateral (notas, marcações, leitura): recolhível e com largura ajustável
+  const [sideOpen, setSideOpen] = useState(() => getPref('painel-leitor', 'aberto') !== 'fechado');
+  const [sideW, setSideW] = useState(() => Math.min(720, Math.max(260, parseInt(getPref('painel-leitor-largura', '340')) || 340)));
+  const readerRef = useRef<HTMLDivElement>(null);
   const [pageSizes, setPageSizes] = useState<{ w: number; h: number }[]>([]);
   const [current, setCurrent] = useState(1);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -296,11 +306,74 @@ export default function PdfViewer({ article }: { article: Article }) {
     setFlash(h.id);
   };
 
-  const zoom = (d: number) => {
+  /** Muda o zoom mantendo o mesmo ponto do texto na tela. */
+  const applyScale = useCallback((next: number) => {
     const sc = scroller.current;
     const ratio = sc ? sc.scrollTop / Math.max(1, sc.scrollHeight) : 0;
-    setScale((s) => Math.min(3, Math.max(0.6, +(s + d).toFixed(2))));
+    setScale(next);
     requestAnimationFrame(() => sc && (sc.scrollTop = ratio * sc.scrollHeight));
+  }, []);
+
+  const zoom = (d: number) => {
+    const next = Math.min(4, Math.max(0.5, +(scale + d).toFixed(2)));
+    setFit(false);
+    setPref('zoom', String(next));
+    applyScale(next);
+  };
+
+  const fitWidth = () => {
+    setFit(true);
+    setPref('zoom', 'fit');
+  };
+
+  // ajustar à largura: recalcula sempre que o espaço do PDF muda (painel aberto/fechado, janela, barra do app)
+  useEffect(() => {
+    const sc = scroller.current;
+    if (!fit || !sc || !pageSizes.length) return;
+    const maxW = Math.max(...pageSizes.map((p) => p.w));
+    const calc = () => {
+      const avail = sc.clientWidth - 40 - 4;
+      if (avail <= 0) return;
+      const next = Math.min(4, Math.max(0.5, +(avail / maxW).toFixed(2)));
+      setScale((cur) => {
+        if (Math.abs(cur - next) < 0.015) return cur;
+        const ratio = sc.scrollTop / Math.max(1, sc.scrollHeight);
+        requestAnimationFrame(() => (sc.scrollTop = ratio * sc.scrollHeight));
+        return next;
+      });
+    };
+    calc();
+    const ro = new ResizeObserver(calc);
+    ro.observe(sc);
+    return () => ro.disconnect();
+  }, [fit, pageSizes, applyScale]);
+
+  const toggleSide = () => {
+    setSideOpen((o) => {
+      setPref('painel-leitor', o ? 'fechado' : 'aberto');
+      return !o;
+    });
+  };
+
+  /** Arrastar a borda do painel para alargar ou estreitar. */
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const box = readerRef.current?.getBoundingClientRect();
+    if (!box) return;
+    let w = sideW;
+    const move = (ev: PointerEvent) => {
+      w = Math.round(Math.min(Math.max(260, box.right - ev.clientX), Math.min(720, box.width * 0.6)));
+      setSideW(w);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing');
+      setPref('painel-leitor-largura', String(w));
+    };
+    document.body.classList.add('resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
   };
 
   const highlights = [...article.highlights].sort((a, b) => a.page - b.page || a.rects[0].y - b.rects[0].y);
@@ -309,7 +382,7 @@ export default function PdfViewer({ article }: { article: Article }) {
   if (error) return <div className="pdf-error">{error}</div>;
 
   return (
-    <div className="reader">
+    <div className="reader" ref={readerRef} style={{ gridTemplateColumns: `minmax(0, 1fr) ${sideOpen ? sideW : 0}px` }}>
       <div className="reader-main">
         <div className="reader-toolbar">
           <span className="muted">
@@ -325,12 +398,24 @@ export default function PdfViewer({ article }: { article: Article }) {
             ))}
           </span>
           <div className="spacer" />
-          <button className="icon-btn" onClick={() => zoom(-0.15)} aria-label="Diminuir zoom">
+          <button className={'btn ghost sm fit-btn' + (fit ? ' on' : '')} onClick={fitWidth} title="Ajustar o PDF à largura disponível">
+            <MoveHorizontal size={14} /> <span>Ajustar à largura</span>
+          </button>
+          <button className="icon-btn" onClick={() => zoom(-0.1)} aria-label="Diminuir zoom">
             <ZoomOut size={17} />
           </button>
           <span className="muted zoom-label">{Math.round(scale * 100)}%</span>
-          <button className="icon-btn" onClick={() => zoom(0.15)} aria-label="Aumentar zoom">
+          <button className="icon-btn" onClick={() => zoom(0.1)} aria-label="Aumentar zoom">
             <ZoomIn size={17} />
+          </button>
+          <button
+            className={'icon-btn side-toggle' + (sideOpen ? '' : ' closed')}
+            onClick={toggleSide}
+            aria-label={sideOpen ? 'Recolher o painel de notas' : 'Abrir o painel de notas'}
+            title={sideOpen ? 'Recolher o painel de notas' : 'Abrir o painel de notas, marcações e leitura'}
+          >
+            {sideOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
+            {!sideOpen && <span>Notas</span>}
           </button>
         </div>
         <div className="pdf-scroll" ref={scroller} onScroll={onScroll} onMouseUp={onMouseUp} onMouseDown={(e) => !(e.target as HTMLElement).closest('.hl-menu') && setPending(null)}>
@@ -362,7 +447,8 @@ export default function PdfViewer({ article }: { article: Article }) {
         </div>
       </div>
 
-      <aside className="reader-side">
+      <aside className={'reader-side' + (sideOpen ? '' : ' hidden')}>
+        <div className="side-resize" onPointerDown={startResize} onDoubleClick={() => (setSideW(340), setPref('painel-leitor-largura', '340'))} title="Arraste para alargar ou estreitar (duplo clique volta ao tamanho padrão)" />
         <div className="side-tabs" role="tablist">
           {(
             [
@@ -503,7 +589,7 @@ function PdfPage({
       if (cancelled || !textRef.current) return;
       textRef.current.innerHTML = '';
       textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textRef.current, viewport });
-      await textLayer.render();
+      await textLayer.render().catch(() => {}); // cancelado ao redimensionar
     })();
     return () => {
       cancelled = true;

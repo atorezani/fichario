@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookMarked, CalendarCheck, FolderKanban, FolderOpen, Highlighter, LayoutDashboard, Library as LibIcon, Plus, Search, Settings, Tags, CloudOff, Check, Loader2 } from 'lucide-react';
+import { BookMarked, CalendarCheck, FolderKanban, FolderOpen, Highlighter, LayoutDashboard, Library as LibIcon, Plus, Search, Settings, Tags, CloudOff, Check, Loader2, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { StoreProvider, navigate, useRoute, useStore } from './store';
 import type { Library } from './lib/types';
 import { fsSupported, loadLibrary, pickLibraryFolder, requestPermission, restoreLibrary, libraryName } from './lib/storage';
@@ -12,6 +12,7 @@ import AnnotationsView from './components/AnnotationsView';
 import ReviewView from './components/ReviewView';
 import SearchView from './components/SearchView';
 import SettingsView from './components/SettingsView';
+import { getPref, setPref } from './lib/prefs';
 import AddArticle from './components/AddArticle';
 import { isDue } from './lib/srs';
 
@@ -143,6 +144,9 @@ function Shell() {
     return () => window.removeEventListener('keydown', k);
   }, []);
 
+  // no leitor de PDF o menu fica recolhido (ícones), para sobrar espaço; a escolha é lembrada
+  const [navMini, setNavMini] = useState(() => getPref('nav-leitura', 'recolhida') === 'recolhida');
+
   const nav = [
     { view: 'inicio', label: 'Visão geral', icon: LayoutDashboard },
     { view: 'biblioteca', label: 'Minha biblioteca', icon: LibIcon },
@@ -182,16 +186,34 @@ function Shell() {
       body = <Dashboard onAdd={() => setAdding({})} />;
   }
 
+  const readingPdf = route.view === 'artigo' && route.tab === 'pdf';
+  const mini = readingPdf && navMini;
+
   return (
-    <div className="shell">
+    <div className={'shell' + (mini ? ' nav-mini' : '')}>
       <aside className="sidebar">
-        <button className="brand" onClick={() => navigate('inicio')}>
-          <BookMarked size={22} /> Fichário
-        </button>
+        <div className="brand-row">
+          <button className="brand" onClick={() => navigate('inicio')} title="Fichário">
+            <BookMarked size={22} /> <span>Fichário</span>
+          </button>
+          {readingPdf && (
+            <button
+              className="nav-collapse"
+              onClick={() => {
+                setNavMini(!navMini);
+                setPref('nav-leitura', navMini ? 'aberta' : 'recolhida');
+              }}
+              aria-label={mini ? 'Mostrar o menu' : 'Recolher o menu para ler'}
+              title={mini ? 'Mostrar o menu' : 'Recolher o menu para ler'}
+            >
+              {mini ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+            </button>
+          )}
+        </div>
         <nav>
           {nav.map((n) => (
             <div key={n.view} className="nav-group">
-              <button className={route.view === n.view ? 'active' : ''} onClick={() => navigate(n.view)}>
+              <button className={route.view === n.view ? 'active' : ''} onClick={() => navigate(n.view)} title={n.label}>
                 <n.icon size={18} />
                 <span>{n.label}</span>
                 {!!n.badge && <span className="badge">{n.badge}</span>}
@@ -201,7 +223,7 @@ function Shell() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <button className={route.view === 'config' ? 'active' : ''} onClick={() => navigate('config')}>
+          <button className={route.view === 'config' ? 'active' : ''} onClick={() => navigate('config')} title="Configurações">
             <Settings size={18} />
             <span>Configurações</span>
           </button>

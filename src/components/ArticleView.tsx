@@ -52,12 +52,12 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
     <div className={'article-view' + (active === 'pdf' ? ' reading' : '')}>
       <div className="article-head">
         <button className="link back" onClick={() => history.length > 1 ? history.back() : navigate('biblioteca')}>
-          <ArrowLeft size={15} /> Voltar
+          <ArrowLeft size={15} /> <span>Voltar</span>
         </button>
         <div className="article-head-main">
           {active !== 'pdf' && <Cover article={article} size="lg" />}
           <div className="article-head-text">
-            <h1>
+            <h1 title={plain(article.title)}>
               <RichTitle text={article.title} />
             </h1>
             <div className="meta">

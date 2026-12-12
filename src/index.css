@@ -2733,3 +2733,185 @@ blockquote {
   display: block;
   margin-top: 2px;
 }
+
+/* ---------- leitor: painel ajustável e zoom ---------- */
+.reader-side {
+  position: relative;
+  min-width: 0;
+}
+.reader-side.hidden {
+  display: none;
+}
+.side-resize {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.side-resize:hover,
+body.resizing .side-resize {
+  background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+}
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+body.resizing .pdf-scroll {
+  pointer-events: none;
+}
+.fit-btn {
+  white-space: nowrap;
+}
+.fit-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: #9fd3c8;
+}
+.side-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  padding: 0 6px;
+}
+.side-toggle.closed {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+  font-size: 12.5px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+
+/* ---------- menu recolhido no leitor ---------- */
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.nav-collapse {
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--sidebar-text);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.nav-collapse:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.shell {
+  transition: grid-template-columns 0.18s ease;
+}
+.shell.nav-mini {
+  grid-template-columns: 60px 1fr;
+}
+.nav-mini .sidebar {
+  padding: 14px 8px;
+  overflow-x: hidden;
+}
+.nav-mini .brand-row {
+  flex-direction: column;
+  gap: 10px;
+}
+.nav-mini .brand {
+  padding: 4px;
+}
+.nav-mini .brand span,
+.nav-mini .sidebar nav button span,
+.nav-mini .sidebar-foot button span,
+.nav-mini .side-tree,
+.nav-mini .lib-name {
+  display: none;
+}
+.nav-mini .sidebar nav button,
+.nav-mini .sidebar-foot button {
+  justify-content: center;
+  padding: 10px 0;
+  position: relative;
+}
+.nav-mini .sidebar nav button .badge {
+  display: block;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font-size: 9px;
+  padding: 0 4px;
+}
+
+/* ---------- cabeçalho compacto no leitor ---------- */
+.reading .article-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  padding: 6px 20px 0;
+}
+.reading .back {
+  margin: 0;
+  padding: 4px;
+}
+.reading .back span {
+  display: none;
+}
+.reading .article-head-main {
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+.reading .article-head-text {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.reading .article-head h1 {
+  font-size: 15.5px;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.reading .article-head .meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 34%;
+  min-width: 60px;
+}
+.reading .article-head .meta .year-badge.lg {
+  font-size: 12px;
+  padding: 3px 7px;
+}
+.reading .article-head-side .status-select {
+  font-size: 12.5px;
+  padding: 3px 24px 3px 10px;
+}
+.reading .tabs {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+.reading .tabs button {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+/* barra do leitor se adapta quando o painel de notas fica largo */
+.reader-main { container-type: inline-size; }
+.reader-toolbar { flex-wrap: wrap; row-gap: 4px; }
+.reader-toolbar > * { flex-shrink: 0; }
+@container (max-width: 780px) { .reader-toolbar .legend { display: none; } }
+@container (max-width: 480px) { .reader-toolbar .fit-btn span { display: none; } }
+/* zoom maior que a área: página não é cortada à esquerda */
+.pdf-scroll { align-items: safe center; }
