@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookMarked, CalendarCheck, FolderKanban, FolderOpen, Highlighter, LayoutDashboard, Library as LibIcon, Plus, Search, Settings, Tags, CloudOff, Check, Loader2, ChevronsLeft, ChevronsRight, Cloud, RefreshCw, AlertTriangle } from 'lucide-react';
 import { StoreProvider, navigate, useRoute, useStore } from './store';
 import type { Library } from './lib/types';
-import { fsSupported, loadLibrary, pickLibraryFolder, requestPermission, restoreLibrary, libraryName, openDrive, storageMode } from './lib/storage';
+import { fsSupported, loadLibrary, pickLibraryFolder, requestPermission, restoreLibrary, libraryName, openDrive, storageMode, readCachedLibrary } from './lib/storage';
 import { connectGoogle, hasValidToken, preloadGoogle, AuthNeeded } from './lib/drive';
 import Dashboard from './components/Dashboard';
 import LibraryView from './components/LibraryView';
@@ -14,10 +14,11 @@ import ReviewView from './components/ReviewView';
 import SearchView from './components/SearchView';
 import SettingsView from './components/SettingsView';
 import { getPref, setPref } from './lib/prefs';
+import { updateNow } from './lib/pwa';
 import AddArticle from './components/AddArticle';
 import { isDue } from './lib/srs';
 
-type Phase = { k: 'loading' } | { k: 'setup' } | { k: 'drive'; busy?: boolean; msg?: string } | { k: 'permission'; name: string } | { k: 'ready'; lib: Library } | { k: 'error'; msg: string };
+type Phase = { k: 'loading' } | { k: 'setup' } | { k: 'drive'; busy?: boolean; msg?: string } | { k: 'permission'; name: string } | { k: 'ready'; lib: Library; pending?: boolean } | { k: 'error'; msg: string };
 
 export default function App() {
   const [phase, setPhase] = useState<Phase>({ k: 'loading' });
@@ -45,14 +46,17 @@ export default function App() {
   };
 
   useEffect(() => {
-    restoreLibrary().then((s) => {
+    restoreLibrary().then(async (s) => {
       if (s.status === 'drive') {
+        void preloadGoogle().catch(() => {});
+        // abre na hora com a cópia guardada neste aparelho (funciona sem internet); o Drive sincroniza em seguida
+        const cached = await readCachedLibrary();
+        if (cached) return setPhase({ k: 'ready', lib: cached.lib, pending: cached.pending });
         if (hasValidToken()) {
           openDrive()
             .then(open)
             .catch((e) => setPhase(e instanceof AuthNeeded ? { k: 'drive' } : { k: 'error', msg: (e as Error).message }));
         } else setPhase({ k: 'drive' });
-        void preloadGoogle().catch(() => {});
       } else if (s.status === 'ready') void open();
       else if (s.status === 'needs-permission') setPhase({ k: 'permission', name: s.name });
       else setPhase({ k: 'setup' });
@@ -66,13 +70,15 @@ export default function App() {
 
   if (phase.k === 'ready')
     return (
-      <StoreProvider initial={phase.lib}>
+      <StoreProvider initial={phase.lib} pendingAtStart={!!phase.pending}>
         <Shell />
+        <UpdateBanner />
       </StoreProvider>
     );
 
   return (
     <div className="welcome">
+      <UpdateBanner />
       <div className="welcome-card">
         <div className="brand big">
           <BookMarked size={30} /> Fichário
@@ -322,6 +328,7 @@ function Shell() {
 
 function SaveIndicator() {
   const { saveState, syncNote, reconnect, keepMine, useTheirs } = useStore();
+  const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const run = (fn: () => Promise<void>) => async () => {
@@ -335,6 +342,13 @@ function SaveIndicator() {
       setBusy(false);
     }
   };
+  const drive = storageMode() === 'drive';
+  if (drive && !online && saveState !== 'conflict')
+    return (
+      <span className="save-state offline" title="Tudo o que você fizer fica guardado neste aparelho e vai para o Google Drive quando a internet voltar.">
+        <CloudOff size={14} /> Sem internet — {saveState === 'saving' ? 'salvando neste aparelho…' : 'salvo neste aparelho'}
+      </span>
+    );
   if (saveState === 'auth')
     return (
       <span className="save-state alert">
@@ -378,7 +392,7 @@ function SaveIndicator() {
         </>
       ) : (
         <>
-          <CloudOff size={14} /> Sem conexão — tentando de novo
+          <CloudOff size={14} /> {drive ? 'Sem conexão com o Drive — salvo neste aparelho, tentando de novo' : 'Erro ao salvar'}
         </>
       )}
     </span>
@@ -394,4 +408,40 @@ function useNarrow(query = '(max-width: 900px)') {
     return () => mq.removeEventListener('change', on);
   }, [query]);
   return m;
+}
+
+function useOnline() {
+  const [on, setOn] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOn(true);
+    const down = () => setOn(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  return on;
+}
+
+function UpdateBanner() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const on = () => setShow(true);
+    window.addEventListener('fichario-nova-versao', on);
+    return () => window.removeEventListener('fichario-nova-versao', on);
+  }, []);
+  if (!show) return null;
+  return (
+    <div className="update-banner" role="status">
+      <RefreshCw size={15} /> Há uma versão nova do Fichário.
+      <button className="btn sm primary" onClick={() => void updateNow()}>
+        Atualizar agora
+      </button>
+      <button className="btn sm ghost" onClick={() => setShow(false)}>
+        Depois
+      </button>
+    </div>
+  );
 }

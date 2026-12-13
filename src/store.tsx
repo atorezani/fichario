@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Article, Connection, Group, Library, Question } from './lib/types';
-import { saveLibrary, deletePdf, loadLibrary, remoteChanged, saveConflictCopy, storageMode, ConflictError } from './lib/storage';
+import { saveLibrary, deletePdf, loadLibrary, remoteChanged, saveConflictCopy, storageMode, syncPendingPdfs, ConflictError } from './lib/storage';
 import { AuthNeeded, connectGoogle } from './lib/drive';
 import { nowIso, today, uid } from './lib/util';
 import { newQuestionSchedule } from './lib/srs';
@@ -36,7 +36,7 @@ export function newArticle(partial: Partial<Article> = {}): Article {
   };
 }
 
-function useStoreValue(initial: Library) {
+function useStoreValue(initial: Library, pendingAtStart = false) {
   const [lib, setLib] = useState(initial);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [syncNote, setSyncNote] = useState('');
@@ -107,7 +107,7 @@ function useStoreValue(initial: Library) {
 
   /** No Drive: ao voltar para o app (ou a cada 2 min), busca o que outro aparelho gravou. */
   const checkRemote = useCallback(async () => {
-    if (storageMode() !== 'drive' || busy.current || document.visibilityState !== 'visible') return;
+    if (storageMode() !== 'drive' || busy.current || document.visibilityState !== 'visible' || !navigator.onLine) return;
     try {
       if (!(await remoteChanged())) return;
       if (dirty.current) {
@@ -143,6 +143,31 @@ function useStoreValue(initial: Library) {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
+  }, [flush, checkRemote]);
+
+  // abertura: manda ao Drive o que ficou pendente (feito sem internet) ou busca novidades de outro aparelho
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || storageMode() !== 'drive') return;
+    started.current = true;
+    if (pendingAtStart) {
+      dirty.current = true;
+      void flush();
+    } else void checkRemote();
+    void syncPendingPdfs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // a internet voltou: envia o que ficou guardado neste aparelho
+  useEffect(() => {
+    const on = () => {
+      if (stateRef.current === 'auth' || stateRef.current === 'conflict') return;
+      if (dirty.current) void flush();
+      else void checkRemote();
+      void syncPendingPdfs();
+    };
+    window.addEventListener('online', on);
+    return () => window.removeEventListener('online', on);
   }, [flush, checkRemote]);
 
   const sync = useMemo(
@@ -245,8 +270,8 @@ function useStoreValue(initial: Library) {
 type Store = ReturnType<typeof useStoreValue>;
 const Ctx = createContext<Store | null>(null);
 
-export function StoreProvider({ initial, children }: { initial: Library; children: ReactNode }) {
-  const value = useStoreValue(initial);
+export function StoreProvider({ initial, pendingAtStart, children }: { initial: Library; pendingAtStart?: boolean; children: ReactNode }) {
+  const value = useStoreValue(initial, pendingAtStart);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

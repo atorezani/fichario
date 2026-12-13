@@ -2,7 +2,7 @@ import { get, set, del } from 'idb-keyval';
 import { LEGACY_DATA_FIELDS, emptyLibrary, type Library } from './types';
 import { today } from './util';
 import { migrateProjectHierarchy } from './groups';
-import { DriveLibrary, forgetDriveFolder, disconnectGoogle, type DriveFile } from './drive';
+import { DriveLibrary, forgetDriveFolder, disconnectGoogle, AuthNeeded, DriveError, type DriveFile } from './drive';
 
 const DATA_FILE = 'fichario.json';
 const PDF_DIR = 'pdfs';
@@ -98,6 +98,7 @@ export async function openDrive() {
 
 /** Sai do Google Drive neste aparelho (os arquivos continuam no Drive). */
 export function leaveDrive() {
+  void del(LIB_CACHE);
   disconnectGoogle();
   forgetDriveFolder();
   setMode('local');
@@ -120,13 +121,23 @@ async function localWrite(d: FileSystemDirectoryHandle, name: string, data: Blob
 
 const toBlob = (data: Blob | string | ArrayBuffer, type: string) => (data instanceof Blob ? data : new Blob([data], { type }));
 
+/** Abre a pasta do Drive na primeira vez que for preciso (com a biblioteca aberta da cópia offline, só quando houver internet). */
+async function dv(): Promise<DriveLibrary> {
+  if (!drive) {
+    const d = new DriveLibrary();
+    await d.open(true);
+    drive = d;
+  }
+  return drive;
+}
+
 async function writeAny(dir: string | null, name: string, data: Blob | string | ArrayBuffer, type: string) {
-  if (mode === 'drive') return void (await drive!.write(dir, name, toBlob(data, type), type));
+  if (mode === 'drive') return void (await (await dv()).write(dir, name, toBlob(data, type), type));
   await localWrite(await localDir(dir, true), name, data);
 }
 
 async function listAny(dir: string): Promise<string[]> {
-  if (mode === 'drive') return [...(await drive!.entries(dir)).keys()];
+  if (mode === 'drive') return [...(await (await dv()).entries(dir)).keys()];
   const names: string[] = [];
   try {
     const d = await localDir(dir, false);
@@ -138,7 +149,7 @@ async function listAny(dir: string): Promise<string[]> {
 }
 
 async function removeAny(dir: string, name: string) {
-  if (mode === 'drive') return drive!.trash(dir, name);
+  if (mode === 'drive') return (await dv()).trash(dir, name);
   try {
     await (await localDir(dir, false)).removeEntry(name);
   } catch {
@@ -159,16 +170,44 @@ export class ConflictError extends Error {
 /** Versão do fichario.json que este aparelho conhece (só no Drive). */
 let knownVersion = '';
 
+/* ---- cópia da biblioteca neste aparelho (modo Drive): abre e salva mesmo sem internet ---- */
+
+const LIB_CACHE = 'biblioteca-offline';
+interface LibCache {
+  json: string;
+  version: string;
+  /** há mudanças feitas aqui que ainda não chegaram ao Drive */
+  pending: boolean;
+}
+
+async function cacheLib(json: string, pending: boolean) {
+  try {
+    await set(LIB_CACHE, { json, version: knownVersion, pending } satisfies LibCache);
+  } catch (e) {
+    console.warn('Falha ao guardar a cópia offline', e);
+  }
+}
+
+/** Biblioteca guardada neste aparelho (modo Drive). Restaura também a versão conhecida do Drive. */
+export async function readCachedLibrary(): Promise<{ lib: Library; pending: boolean } | null> {
+  try {
+    const c = (await get(LIB_CACHE)) as LibCache | undefined;
+    if (!c?.json) return null;
+    knownVersion = c.version;
+    return { lib: parseLibrary(c.json).lib, pending: c.pending };
+  } catch {
+    return null;
+  }
+}
+
 async function readData(): Promise<string | null> {
   if (mode === 'drive') {
-    if (!drive) {
-      drive = new DriveLibrary();
-      await drive.open(true);
-    }
-    const f = (await drive.entries(null, true)).get(DATA_FILE);
+    const d = await dv();
+    const f = (await d.entries(null, true)).get(DATA_FILE);
     if (!f) return null;
-    const txt = await (await drive.read(f)).text();
+    const txt = await (await d.read(f)).text();
     knownVersion = f.modifiedTime;
+    await cacheLib(txt, false);
     return txt;
   }
   try {
@@ -247,13 +286,18 @@ export async function saveLibrary(lib: Library, opts: { force?: boolean } = {}) 
   if (mode !== 'drive' && !root) return;
   const json = JSON.stringify(lib, null, 1);
   if (mode === 'drive') {
-    const current = await drive!.find(null, DATA_FILE);
+    // primeiro neste aparelho (vale mesmo sem internet), depois no Drive
+    await cacheLib(json, true);
+    const d = await dv();
+    const current = await d.find(null, DATA_FILE);
     if (current && knownVersion && !opts.force) {
-      const m = await drive!.meta(current.id);
+      const m = await d.meta(current.id);
       if (m.modifiedTime !== knownVersion) throw new ConflictError();
     }
-    const f = await drive!.write(null, DATA_FILE, new Blob([json], { type: 'application/json' }), 'application/json');
+    const f = await d.write(null, DATA_FILE, new Blob([json], { type: 'application/json' }), 'application/json');
     knownVersion = f.modifiedTime;
+    await cacheLib(json, false);
+    void syncPendingPdfs();
   } else {
     await writeAny(null, DATA_FILE, json, 'application/json');
   }
@@ -279,51 +323,118 @@ export async function saveConflictCopy(lib: Library) {
 
 /** No Drive: a biblioteca foi gravada por outro aparelho desde a última leitura/gravação daqui? */
 export async function remoteChanged(): Promise<boolean> {
-  if (mode !== 'drive' || !drive || !knownVersion) return false;
-  const f = await drive.find(null, DATA_FILE);
+  if (mode !== 'drive' || !knownVersion) return false;
+  const d = await dv();
+  const f = await d.find(null, DATA_FILE);
   if (!f) return false;
-  return (await drive.meta(f.id)).modifiedTime !== knownVersion;
+  return (await d.meta(f.id)).modifiedTime !== knownVersion;
 }
 
 /* ---------------- PDFs ---------------- */
 
 const CACHE_INDEX = 'pdf-cache-index';
-const CACHE_MAX = 25;
+const PINNED = 'pdf-fixos'; // baixados de propósito para ler offline: nunca saem do cache sozinhos
+const PENDING = 'pdf-pendentes'; // anexados sem internet: ainda não estão no Drive
+const CACHE_MAX = 40;
 
-/** No Drive, os PDFs abertos ficam guardados no navegador para abrir rápido da próxima vez. */
+interface PdfCache {
+  version: string;
+  data: ArrayBuffer;
+}
+
+const getList = async (k: string) => ((await get(k)) as string[] | undefined) ?? [];
+
+/** No Drive, os PDFs abertos ficam guardados neste aparelho: abrem rápido e funcionam sem internet. */
 async function cachePut(name: string, version: string, data: ArrayBuffer) {
   try {
-    await set(`pdf:${name}`, { version, data });
-    const idx = ((await get(CACHE_INDEX)) as string[] | undefined)?.filter((n) => n !== name) ?? [];
+    await set(`pdf:${name}`, { version, data } satisfies PdfCache);
+    const keep = new Set([...(await getList(PINNED)), ...(await getList(PENDING))]);
+    const idx = (await getList(CACHE_INDEX)).filter((n) => n !== name);
     idx.unshift(name);
-    for (const old of idx.splice(CACHE_MAX)) await del(`pdf:${old}`);
+    const free = idx.filter((n) => !keep.has(n));
+    for (const old of free.slice(CACHE_MAX)) {
+      await del(`pdf:${old}`);
+      idx.splice(idx.indexOf(old), 1);
+    }
     await set(CACHE_INDEX, idx);
   } catch {
     /* sem espaço: segue sem cache */
   }
 }
 
+async function cacheGet(name: string): Promise<PdfCache | undefined> {
+  try {
+    return (await get(`pdf:${name}`)) as PdfCache | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const isNetworkish = (e: unknown) => e instanceof DriveError || e instanceof AuthNeeded || e instanceof TypeError;
+
 export async function savePdf(fileName: string, data: Blob | ArrayBuffer) {
   if (mode === 'drive') {
     const blob = toBlob(data, 'application/pdf');
-    const f = await drive!.write(PDF_DIR, fileName, blob, 'application/pdf');
-    await cachePut(fileName, f.modifiedTime, await blob.arrayBuffer());
+    const buf = await blob.arrayBuffer();
+    // guarda aqui primeiro: o PDF fica disponível mesmo se o envio falhar (sem internet)
+    await set(PENDING, [...new Set([...(await getList(PENDING)), fileName])]);
+    await cachePut(fileName, 'pendente', buf.slice(0));
+    try {
+      const f = await (await dv()).write(PDF_DIR, fileName, blob, 'application/pdf');
+      await cachePut(fileName, f.modifiedTime, buf);
+      await set(PENDING, (await getList(PENDING)).filter((n) => n !== fileName));
+    } catch (e) {
+      if (!isNetworkish(e)) throw e; // fica na fila e vai para o Drive quando houver conexão
+    }
     return;
   }
   await writeAny(PDF_DIR, fileName, data, 'application/pdf');
 }
 
+let syncingPdfs = false;
+/** Envia ao Drive os PDFs anexados sem internet. */
+export async function syncPendingPdfs() {
+  if (mode !== 'drive' || syncingPdfs) return;
+  syncingPdfs = true;
+  try {
+    for (const name of await getList(PENDING)) {
+      const c = await cacheGet(name);
+      if (!c) {
+        await set(PENDING, (await getList(PENDING)).filter((n) => n !== name));
+        continue;
+      }
+      const f = await (await dv()).write(PDF_DIR, name, new Blob([c.data], { type: 'application/pdf' }), 'application/pdf');
+      await set(`pdf:${name}`, { version: f.modifiedTime, data: c.data } satisfies PdfCache);
+      await set(PENDING, (await getList(PENDING)).filter((n) => n !== name));
+    }
+  } catch {
+    /* tenta de novo na próxima sincronização */
+  } finally {
+    syncingPdfs = false;
+  }
+}
+
+export const pendingPdfCount = async () => (mode === 'drive' ? (await getList(PENDING)).length : 0);
+
 export async function readPdf(fileName: string): Promise<ArrayBuffer> {
   if (mode === 'drive') {
-    const f = await drive!.find(PDF_DIR, fileName);
-    if (!f) throw new Error('PDF não encontrado no Google Drive');
+    const c = await cacheGet(fileName);
+    if (c && (c.version === 'pendente' || !navigator.onLine)) return c.data;
+    let f: DriveFile | null;
     try {
-      const c = (await get(`pdf:${fileName}`)) as { version: string; data: ArrayBuffer } | undefined;
-      if (c && c.version === f.modifiedTime) return c.data;
-    } catch {
-      /* cache indisponível */
+      f = await (await dv()).find(PDF_DIR, fileName);
+    } catch (e) {
+      if (c && isNetworkish(e)) return c.data; // sem internet: usa a cópia deste aparelho
+      if (!c && isNetworkish(e) && !(e instanceof AuthNeeded))
+        throw new DriveError('Sem internet, e este PDF ainda não foi guardado neste aparelho. Para ler offline, abra-o uma vez com internet ou use “Baixar PDFs para ler offline” em Configurações.');
+      throw e;
     }
-    const data = await (await drive!.read(f)).arrayBuffer();
+    if (!f) {
+      if (c) return c.data;
+      throw new DriveError('Este PDF ainda não chegou ao Google Drive (talvez tenha sido anexado em outro aparelho sem internet).');
+    }
+    if (c && c.version === f.modifiedTime) return c.data;
+    const data = await (await (await dv()).read(f)).arrayBuffer();
     await cachePut(fileName, f.modifiedTime, data.slice(0));
     return data;
   }
@@ -335,11 +446,68 @@ export async function readPdf(fileName: string): Promise<ArrayBuffer> {
 export async function deletePdf(fileName: string) {
   if (mode !== 'drive' && !root) return;
   try {
+    if (mode === 'drive') {
+      await del(`pdf:${fileName}`);
+      for (const k of [PINNED, PENDING, CACHE_INDEX]) await set(k, (await getList(k)).filter((n) => n !== fileName));
+    }
     await removeAny(PDF_DIR, fileName);
-    if (mode === 'drive') await del(`pdf:${fileName}`);
   } catch {
-    /* já não existe */
+    /* já não existe ou sem internet */
   }
+}
+
+/** Baixa PDFs para este aparelho e os mantém para leitura offline. */
+export async function downloadPdfsOffline(names: string[], onProgress: (done: number, total: number) => void) {
+  try {
+    await navigator.storage?.persist?.(); // pede ao navegador para não apagar sozinho
+  } catch {
+    /* ignora */
+  }
+  await set(PINNED, [...new Set([...(await getList(PINNED)), ...names])]);
+  const d = await dv();
+  const remote = await d.entries(PDF_DIR, true);
+  let done = 0;
+  const missing: string[] = [];
+  for (const name of names) {
+    onProgress(done, names.length);
+    const f = remote.get(name);
+    const c = await cacheGet(name);
+    if (!f) {
+      if (!c) missing.push(name);
+    } else if (!c || c.version !== f.modifiedTime) {
+      const data = await (await d.read(f)).arrayBuffer();
+      await set(`pdf:${name}`, { version: f.modifiedTime, data } satisfies PdfCache);
+      const idx = (await getList(CACHE_INDEX)).filter((n) => n !== name);
+      await set(CACHE_INDEX, [name, ...idx]);
+    }
+    done++;
+  }
+  onProgress(done, names.length);
+  return { missing };
+}
+
+export async function offlineStats() {
+  const idx = await getList(CACHE_INDEX);
+  const pinned = new Set(await getList(PINNED));
+  let usage = 0;
+  let quota = 0;
+  try {
+    const est = await navigator.storage.estimate();
+    usage = est.usage ?? 0;
+    quota = est.quota ?? 0;
+  } catch {
+    /* ignora */
+  }
+  return { cached: new Set(idx), pinned, usage, quota, pending: (await getList(PENDING)).length };
+}
+
+/** Apaga deste aparelho os PDFs guardados (os que esperam envio ao Drive ficam). */
+export async function clearPdfCache() {
+  const pending = new Set(await getList(PENDING));
+  const idx = await getList(CACHE_INDEX);
+  for (const n of idx) if (!pending.has(n)) await del(`pdf:${n}`);
+  await set(CACHE_INDEX, idx.filter((n) => pending.has(n)));
+  await set(PINNED, []);
 }
 
 /* ---------------- levar a biblioteca da pasta local para o Drive ---------------- */

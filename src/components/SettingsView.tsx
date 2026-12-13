@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Cloud, CloudUpload, Download, ExternalLink, FileText, FolderOpen, Import, Loader2, LogOut } from 'lucide-react';
+import { WifiOff, MonitorDown, Trash2, Cloud, CloudUpload, Download, ExternalLink, FileText, FolderOpen, Import, Loader2, LogOut } from 'lucide-react';
 import { Modal } from './ui';
 import { GROUP_COLORS, type Article, type Library } from '../lib/types';
 import { copyLocalToDrive, downloadText, driveFolderUrl, driveLibraryInfo, forgetLibrary, leaveDrive, libraryName, pickLibraryFolder, savePdf, storageMode } from '../lib/storage';
 import { connectGoogle } from '../lib/drive';
+import { canInstall, installApp, isInstalled } from '../lib/pwa';
+import { clearPdfCache, downloadPdfsOffline, offlineStats } from '../lib/storage';
+import { sortedProjects } from '../lib/groups';
+import { useEffect } from 'react';
 import { bibtex } from '../lib/citation';
 import { parseZoteroCollections, parseZoteroRdf, resolvePdf, sourceFromDirectory, sourceFromFiles, type PdfEntry, type ZoteroItem, type ZoteroSource } from '../lib/zotero';
 import { normalize, nowIso, today, uid } from '../lib/util';
@@ -27,6 +31,7 @@ export default function SettingsView() {
         </div>
 
         <LibraryLocation />
+        <OfflineCard />
 
         <div className="card">
           <div className="card-head">
@@ -550,6 +555,129 @@ function LibraryLocation() {
         )}
         {err && <p className="error small">{err}</p>}
       </div>
+    </div>
+  );
+}
+
+const mb = (n: number) => (n / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: n > 100 * 1024 * 1024 ? 0 : 1 }) + ' MB';
+
+function OfflineCard() {
+  const { lib } = useStore();
+  const drive = storageMode() === 'drive';
+  const [installable, setInstallable] = useState(canInstall());
+  const [stats, setStats] = useState<Awaited<ReturnType<typeof offlineStats>> | null>(null);
+  const [scope, setScope] = useState('todos');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [msg, setMsg] = useState('');
+
+  const refresh = () => void offlineStats().then(setStats);
+  useEffect(() => {
+    const on = () => setInstallable(canInstall());
+    window.addEventListener('fichario-instalavel', on);
+    if (drive) refresh();
+    return () => window.removeEventListener('fichario-instalavel', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const withPdf = lib.articles.filter((a) => a.pdfFile && (scope === 'todos' || a.projectIds.includes(scope)));
+  const names = withPdf.map((a) => a.pdfFile!);
+  const have = stats ? names.filter((n) => stats.cached.has(n)).length : 0;
+  const allCached = stats ? lib.articles.filter((a) => a.pdfFile && stats.cached.has(a.pdfFile)).length : 0;
+
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>Usar sem internet</h2>
+      </div>
+      <p className="muted small">
+        O Fichário fica guardado neste aparelho e abre mesmo sem internet.
+        {drive
+          ? ' A biblioteca também fica guardada aqui: sem conexão você lê, marca e anota normalmente, e tudo vai para o Google Drive quando a internet voltar.'
+          : ' Como a biblioteca está numa pasta deste computador, tudo funciona offline.'}
+      </p>
+      {isInstalled() ? (
+        <p className="small">
+          <MonitorDown size={14} style={{ verticalAlign: -2 }} /> Instalado como app neste aparelho.
+        </p>
+      ) : installable ? (
+        <button className="btn ghost" onClick={() => void installApp()}>
+          <MonitorDown size={15} /> Instalar o Fichário como app
+        </button>
+      ) : (
+        <p className="muted small">
+          Dica: no menu do Chrome (⋮), use <b>Instalar app</b> ou <b>Adicionar à tela inicial</b> para abrir o Fichário com um ícone, como um aplicativo.
+        </p>
+      )}
+      {drive && (
+        <div className="drive-move">
+          <h3>
+            <WifiOff size={16} /> PDFs para ler offline
+          </h3>
+          <p className="muted small">
+            Os PDFs que você abre ficam guardados aqui automaticamente (os mais recentes). Antes de ficar sem internet — numa viagem, por exemplo — baixe os que vai precisar.
+          </p>
+          <div className="row-actions" style={{ alignItems: 'center' }}>
+            <select value={scope} onChange={(e) => setScope(e.target.value)} disabled={!!progress}>
+              <option value="todos">Todos os artigos</option>
+              {sortedProjects(lib).map((p) => (
+                <option key={p.id} value={p.id}>
+                  Projeto: {p.name}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn primary"
+              disabled={!!progress || !names.length}
+              onClick={async () => {
+                setMsg('');
+                setProgress({ done: 0, total: names.length });
+                try {
+                  const r = await downloadPdfsOffline(names, (done, total) => setProgress({ done, total }));
+                  setMsg(r.missing.length ? `${r.missing.length} PDF(s) não estão no Drive ainda.` : 'Pronto: esses PDFs abrem sem internet neste aparelho.');
+                } catch (e) {
+                  setMsg((e as Error).message);
+                } finally {
+                  setProgress(null);
+                  refresh();
+                }
+              }}
+            >
+              <Download size={15} /> Baixar PDFs para ler offline
+            </button>
+          </div>
+          {progress ? (
+            <div className="move-progress">
+              <Loader2 size={15} className="spin" /> Baixando {Math.min(progress.done + 1, progress.total)} de {progress.total}
+              <div className="bar">
+                <i style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+              </div>
+            </div>
+          ) : (
+            <p className="small">
+              {names.length ? `${have} de ${names.length} PDFs desta seleção já estão neste aparelho.` : 'Nenhum artigo com PDF nesta seleção.'}
+            </p>
+          )}
+          {msg && <p className="small">{msg}</p>}
+          {stats && (
+            <p className="muted small">
+              Neste aparelho: {allCached} PDF(s){stats.usage ? `, ${mb(stats.usage)} usados pelo Fichário` : ''}
+              {stats.pending ? ` · ${stats.pending} PDF(s) esperando internet para ir ao Drive` : ''}.
+            </p>
+          )}
+          {!!allCached && (
+            <button
+              className="btn ghost sm"
+              onClick={async () => {
+                if (!confirm('Apagar deste aparelho os PDFs guardados? Eles continuam no Google Drive e voltam a ser baixados quando você os abrir.')) return;
+                await clearPdfCache();
+                refresh();
+              }}
+            >
+              <Trash2 size={14} /> Liberar espaço
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
