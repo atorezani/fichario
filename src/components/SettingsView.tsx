@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Download, FileText, FolderOpen, Import, Loader2 } from 'lucide-react';
+import { Cloud, CloudUpload, Download, ExternalLink, FileText, FolderOpen, Import, Loader2, LogOut } from 'lucide-react';
 import { Modal } from './ui';
 import { GROUP_COLORS, type Article, type Library } from '../lib/types';
-import { downloadText, libraryName, pickLibraryFolder, savePdf } from '../lib/storage';
+import { copyLocalToDrive, downloadText, driveFolderUrl, driveLibraryInfo, forgetLibrary, leaveDrive, libraryName, pickLibraryFolder, savePdf, storageMode } from '../lib/storage';
+import { connectGoogle } from '../lib/drive';
 import { bibtex } from '../lib/citation';
 import { parseZoteroCollections, parseZoteroRdf, resolvePdf, sourceFromDirectory, sourceFromFiles, type PdfEntry, type ZoteroItem, type ZoteroSource } from '../lib/zotero';
 import { normalize, nowIso, today, uid } from '../lib/util';
@@ -25,32 +26,7 @@ export default function SettingsView() {
           </label>
         </div>
 
-        <div className="card">
-          <div className="card-head">
-            <h2>Pasta da biblioteca</h2>
-          </div>
-          <p>
-            Pasta atual: <b>{libraryName() || '(armazenamento de teste)'}</b>
-          </p>
-          <p className="muted small">
-            Os dados ficam em <code>fichario.json</code>, os PDFs em <code>pdfs/</code> e um backup diário em <code>backups/</code> (últimos 14 dias). Se a pasta estiver no Google Drive
-            ou Dropbox, tudo fica salvo também na nuvem.
-          </p>
-          <button
-            className="btn ghost"
-            onClick={async () => {
-              if (!confirm('Trocar de pasta vai abrir outra biblioteca (a atual continua intacta na pasta dela). Continuar?')) return;
-              try {
-                await pickLibraryFolder();
-                location.reload();
-              } catch {
-                /* cancelado */
-              }
-            }}
-          >
-            <FolderOpen size={15} /> Abrir outra pasta
-          </button>
-        </div>
+        <LibraryLocation />
 
         <div className="card">
           <div className="card-head">
@@ -451,5 +427,129 @@ function ZoteroImport({ onClose }: { onClose: () => void }) {
         </>
       )}
     </Modal>
+  );
+}
+
+function LibraryLocation() {
+  const mode = storageMode();
+  const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+  const [err, setErr] = useState('');
+
+  const sendToDrive = async () => {
+    setErr('');
+    try {
+      await connectGoogle(); // precisa ser o primeiro passo do clique (abre a janela do Google)
+      setProgress({ done: 0, total: 1, label: 'Verificando o Google Drive…' });
+      const info = await driveLibraryInfo();
+      if (
+        info.exists &&
+        !confirm(
+          `Já existe uma biblioteca na pasta “Fichário” do seu Drive` +
+            (info.articles !== undefined ? ` (${info.articles} artigos` : ' (') +
+            (info.modified ? `, alterada em ${new Date(info.modified).toLocaleString('pt-BR')})` : ')') +
+            `.\n\nSubstituir pela biblioteca desta pasta? (O Drive guarda a versão anterior no histórico do arquivo por 30 dias.)`,
+        )
+      ) {
+        setProgress(null);
+        return;
+      }
+      await copyLocalToDrive((done, total, label) => setProgress({ done, total, label }));
+      await forgetLibrary(); // daqui em diante este computador usa o Drive
+      location.reload();
+    } catch (e) {
+      setProgress(null);
+      setErr((e as Error).message);
+    }
+  };
+
+  if (mode === 'drive')
+    return (
+      <div className="card">
+        <div className="card-head">
+          <h2>Onde fica a biblioteca</h2>
+        </div>
+        <p>
+          <Cloud size={15} style={{ verticalAlign: -2 }} /> No seu <b>Google Drive</b>, na pasta <b>Fichário</b>.
+        </p>
+        <p className="muted small">
+          Abra o Fichário em qualquer aparelho (computador, tablet, celular), entre com a mesma conta Google e a biblioteca é a mesma. Ao voltar para o app, ele busca o que foi feito
+          nos outros aparelhos. Os PDFs já abertos ficam guardados neste navegador para abrir mais rápido.
+        </p>
+        <p className="muted small">
+          Por limitação do Google para apps sem servidor, a conexão dura cerca de 1 hora; depois disso aparece o botão <b>Reconectar</b> no topo — nada se perde enquanto isso.
+        </p>
+        <div className="row-actions">
+          {driveFolderUrl() && (
+            <a className="btn ghost" href={driveFolderUrl()} target="_blank" rel="noreferrer">
+              <ExternalLink size={15} /> Abrir a pasta no Drive
+            </a>
+          )}
+          <button
+            className="btn ghost"
+            onClick={async () => {
+              if (!confirm('Desconectar o Google Drive neste aparelho? Seus arquivos continuam no Drive; para voltar, basta conectar de novo.')) return;
+              leaveDrive();
+              await forgetLibrary();
+              location.reload();
+            }}
+          >
+            <LogOut size={15} /> Desconectar neste aparelho
+          </button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>Onde fica a biblioteca</h2>
+      </div>
+      <p>
+        Pasta deste computador: <b>{libraryName() || '(armazenamento de teste)'}</b>
+      </p>
+      <p className="muted small">
+        Os dados ficam em <code>fichario.json</code>, os PDFs em <code>pdfs/</code> e um backup diário em <code>backups/</code> (últimos 14 dias).
+      </p>
+      <div className="row-actions">
+        <button
+          className="btn ghost"
+          onClick={async () => {
+            if (!confirm('Trocar de pasta vai abrir outra biblioteca (a atual continua intacta na pasta dela). Continuar?')) return;
+            try {
+              await pickLibraryFolder();
+              location.reload();
+            } catch {
+              /* cancelado */
+            }
+          }}
+        >
+          <FolderOpen size={15} /> Abrir outra pasta
+        </button>
+      </div>
+      <div className="drive-move">
+        <h3>
+          <CloudUpload size={16} /> Levar para o Google Drive
+        </h3>
+        <p className="muted small">
+          Copia a biblioteca e os PDFs para uma pasta “Fichário” no seu Drive. Depois disso ela abre no tablet, no celular e em outros computadores. O app só tem acesso aos arquivos que ele
+          mesmo cria no seu Drive. A pasta deste computador continua intacta, como cópia de segurança.
+        </p>
+        {progress ? (
+          <div className="move-progress">
+            <Loader2 size={15} className="spin" /> Enviando {Math.min(progress.done + 1, progress.total)} de {progress.total}
+            {progress.label && <span className="muted small"> — {progress.label}</span>}
+            <div className="bar">
+              <i style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+            </div>
+            <p className="muted small">Não feche esta aba até terminar. Se a conexão cair, é só clicar de novo: o que já foi enviado é pulado.</p>
+          </div>
+        ) : (
+          <button className="btn primary" onClick={sendToDrive} disabled={mode === 'opfs' && !new URLSearchParams(location.search).has('drivemock')}>
+            <CloudUpload size={15} /> Enviar biblioteca para o Google Drive
+          </button>
+        )}
+        {err && <p className="error small">{err}</p>}
+      </div>
+    </div>
   );
 }

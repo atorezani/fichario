@@ -7,6 +7,7 @@ import { NoteComposer, NotesList } from './Notes';
 import type { Article, Category, Highlight, Rect } from '../lib/types';
 import { CATEGORIES, categoryInfo } from '../lib/types';
 import { readPdf } from '../lib/storage';
+import { AuthNeeded, DriveError } from '../lib/drive';
 import { formatDuration, nowIso, progressOf, readTextPages, textPages, uid } from '../lib/util';
 import { useStore } from '../store';
 
@@ -58,7 +59,9 @@ interface Pending {
 }
 
 export default function PdfViewer({ article }: { article: Article }) {
-  const { updateArticle } = useStore();
+  const { updateArticle, reconnect } = useStore();
+  const [attempt, setAttempt] = useState(0);
+  const [authErr, setAuthErr] = useState(false);
   const [doc, setDoc] = useState<PDFDoc | null>(null);
   const [error, setError] = useState('');
   // zoom: "ajustar à largura" (padrão) ou um valor fixo escolhido por você
@@ -68,7 +71,7 @@ export default function PdfViewer({ article }: { article: Article }) {
     return v > 0 ? v : 1.3;
   });
   // painel lateral (notas, marcações, leitura): recolhível e com largura ajustável
-  const [sideOpen, setSideOpen] = useState(() => getPref('painel-leitor', 'aberto') !== 'fechado');
+  const [sideOpen, setSideOpen] = useState(() => getPref('painel-leitor', window.innerWidth <= 900 ? 'fechado' : 'aberto') !== 'fechado');
   const [sideW, setSideW] = useState(() => Math.min(720, Math.max(260, parseInt(getPref('painel-leitor-largura', '340')) || 340)));
   const readerRef = useRef<HTMLDivElement>(null);
   const [pageSizes, setPageSizes] = useState<{ w: number; h: number }[]>([]);
@@ -120,7 +123,15 @@ export default function PdfViewer({ article }: { article: Article }) {
         }
       } catch (e) {
         console.error(e);
-        if (!cancelled) setError('Não consegui abrir o PDF. Verifique se o arquivo ainda está na pasta “pdfs” da biblioteca.');
+        if (cancelled) return;
+        setAuthErr(e instanceof AuthNeeded);
+        setError(
+          e instanceof AuthNeeded
+            ? 'A conexão com o Google Drive expirou.'
+            : e instanceof DriveError
+              ? e.message
+              : 'Não consegui abrir o PDF. Verifique se o arquivo ainda está na pasta “pdfs” da biblioteca.',
+        );
       }
     })();
     return () => {
@@ -128,7 +139,7 @@ export default function PdfViewer({ article }: { article: Article }) {
       void loaded?.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [article.pdfFile]);
+  }, [attempt, article.pdfFile]);
 
   // volta para a última página lida
   useEffect(() => {
@@ -289,6 +300,25 @@ export default function PdfViewer({ article }: { article: Article }) {
     });
   };
 
+  // tablet/celular: a seleção por toque (pressionar e arrastar as alças) não gera "mouseup";
+  // então, depois de um toque, acompanhamos a seleção e mostramos o menu quando ela para de mudar
+  const lastPointer = useRef('mouse');
+  const onSelectRef = useRef(onMouseUp);
+  onSelectRef.current = onMouseUp;
+  useEffect(() => {
+    let t: number | undefined;
+    const on = () => {
+      if (lastPointer.current !== 'touch' && lastPointer.current !== 'pen') return;
+      window.clearTimeout(t);
+      t = window.setTimeout(() => onSelectRef.current(), 450);
+    };
+    document.addEventListener('selectionchange', on);
+    return () => {
+      document.removeEventListener('selectionchange', on);
+      window.clearTimeout(t);
+    };
+  }, []);
+
   const addHighlight = (category: Category) => {
     if (!pending) return;
     const h: Highlight = {
@@ -379,7 +409,26 @@ export default function PdfViewer({ article }: { article: Article }) {
   const highlights = [...article.highlights].sort((a, b) => a.page - b.page || a.rects[0].y - b.rects[0].y);
   const shown = filter === 'todas' ? highlights : highlights.filter((h) => h.category === filter);
 
-  if (error) return <div className="pdf-error">{error}</div>;
+  if (error)
+    return (
+      <div className="pdf-error">
+        <p>{error}</p>
+        <button
+          className="btn primary"
+          onClick={async () => {
+            try {
+              if (authErr) await reconnect();
+              setError('');
+              setAttempt((n) => n + 1);
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+        >
+          {authErr ? 'Reconectar ao Google Drive' : 'Tentar de novo'}
+        </button>
+      </div>
+    );
 
   return (
     <div className="reader" ref={readerRef} style={{ gridTemplateColumns: `minmax(0, 1fr) ${sideOpen ? sideW : 0}px` }}>
@@ -418,7 +467,7 @@ export default function PdfViewer({ article }: { article: Article }) {
             {!sideOpen && <span>Notas</span>}
           </button>
         </div>
-        <div className="pdf-scroll" ref={scroller} onScroll={onScroll} onMouseUp={onMouseUp} onMouseDown={(e) => !(e.target as HTMLElement).closest('.hl-menu') && setPending(null)}>
+        <div className="pdf-scroll" ref={scroller} onScroll={onScroll} onMouseUp={onMouseUp} onPointerDown={(e) => (lastPointer.current = e.pointerType)} onMouseDown={(e) => !(e.target as HTMLElement).closest('.hl-menu') && setPending(null)}>
           {!doc && <div className="pdf-loading">Carregando PDF…</div>}
           {doc &&
             pageSizes.map((s, i) => (
@@ -449,6 +498,9 @@ export default function PdfViewer({ article }: { article: Article }) {
 
       <aside className={'reader-side' + (sideOpen ? '' : ' hidden')}>
         <div className="side-resize" onPointerDown={startResize} onDoubleClick={() => (setSideW(340), setPref('painel-leitor-largura', '340'))} title="Arraste para alargar ou estreitar (duplo clique volta ao tamanho padrão)" />
+        <button className="side-close" onClick={toggleSide} aria-label="Fechar o painel">
+          <PanelRightClose size={17} />
+        </button>
         <div className="side-tabs" role="tablist">
           {(
             [

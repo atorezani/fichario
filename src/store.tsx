@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Article, Connection, Group, Library, Question } from './lib/types';
-import { saveLibrary, deletePdf } from './lib/storage';
+import { saveLibrary, deletePdf, loadLibrary, remoteChanged, saveConflictCopy, storageMode, ConflictError } from './lib/storage';
+import { AuthNeeded, connectGoogle } from './lib/drive';
 import { nowIso, today, uid } from './lib/util';
 import { newQuestionSchedule } from './lib/srs';
 import { fixMembership } from './lib/groups';
 
-type SaveState = 'saved' | 'saving' | 'error';
+export type SaveState = 'saved' | 'saving' | 'error' | 'conflict' | 'auth';
 
 export function newArticle(partial: Partial<Article> = {}): Article {
   const t = nowIso();
@@ -38,22 +39,46 @@ export function newArticle(partial: Partial<Article> = {}): Article {
 function useStoreValue(initial: Library) {
   const [lib, setLib] = useState(initial);
   const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [syncNote, setSyncNote] = useState('');
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(lib);
   const dirty = useRef(false);
+  const busy = useRef(false);
+  const stateRef = useRef<SaveState>('saved');
+  const setState = (s: SaveState) => {
+    stateRef.current = s;
+    setSaveState(s);
+  };
 
-  const flush = useCallback(async () => {
-    if (!dirty.current) return;
+  const flush = useCallback(async (opts: { force?: boolean } = {}) => {
+    if (!dirty.current || busy.current) return;
+    // conflito ou login expirado: espera a decisão da pessoa
+    if (!opts.force && (stateRef.current === 'conflict' || stateRef.current === 'auth')) return;
+    busy.current = true;
     dirty.current = false;
-    setSaveState('saving');
+    setState('saving');
     try {
-      await saveLibrary(latest.current);
-      setSaveState(dirty.current ? 'saving' : 'saved');
+      await saveLibrary(latest.current, opts);
+      setState(dirty.current ? 'saving' : 'saved');
     } catch (e) {
-      console.error(e);
-      setSaveState('error');
+      dirty.current = true; // nada se perde: tenta de novo depois
+      if (e instanceof ConflictError) setState('conflict');
+      else if (e instanceof AuthNeeded) setState('auth');
+      else {
+        console.error(e);
+        setState('error');
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void flushRef.current(), 30000);
+      }
+    } finally {
+      busy.current = false;
+    }
+    if (dirty.current && stateRef.current === 'saving') {
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flushRef.current(), 700);
     }
   }, []);
+  const flushRef = useRef(flush);
 
   const update = useCallback(
     (fn: (l: Library) => Library) => {
@@ -63,24 +88,93 @@ function useStoreValue(initial: Library) {
         return next;
       });
       dirty.current = true;
-      setSaveState('saving');
+      if (stateRef.current === 'conflict' || stateRef.current === 'auth') return;
+      setState('saving');
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(flush, 700);
     },
     [flush],
   );
 
+  /** Troca a biblioteca inteira pela versão do Drive (gravada por outro aparelho). */
+  const reloadFromStorage = useCallback(async () => {
+    const fresh = await loadLibrary();
+    latest.current = fresh;
+    dirty.current = false;
+    setLib(fresh);
+    setState('saved');
+  }, []);
+
+  /** No Drive: ao voltar para o app (ou a cada 2 min), busca o que outro aparelho gravou. */
+  const checkRemote = useCallback(async () => {
+    if (storageMode() !== 'drive' || busy.current || document.visibilityState !== 'visible') return;
+    try {
+      if (!(await remoteChanged())) return;
+      if (dirty.current) {
+        setState('conflict');
+        return;
+      }
+      busy.current = true;
+      await reloadFromStorage();
+      setSyncNote('Atualizado com o que foi feito em outro aparelho');
+      window.setTimeout(() => setSyncNote(''), 5000);
+    } catch (e) {
+      if (e instanceof AuthNeeded) setState('auth');
+    } finally {
+      busy.current = false;
+    }
+  }, [reloadFromStorage]);
+
   useEffect(() => {
     const onHide = () => {
       if (dirty.current) void flush();
     };
-    window.addEventListener('beforeunload', onHide);
-    document.addEventListener('visibilitychange', onHide);
-    return () => {
-      window.removeEventListener('beforeunload', onHide);
-      document.removeEventListener('visibilitychange', onHide);
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') onHide();
+      else void checkRemote();
     };
-  }, [flush]);
+    const iv = window.setInterval(() => void checkRemote(), 120000);
+    window.addEventListener('beforeunload', onHide);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(iv);
+      window.removeEventListener('beforeunload', onHide);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [flush, checkRemote]);
+
+  const sync = useMemo(
+    () => ({
+      /** Login expirado: precisa ser chamado direto de um clique. */
+      reconnect: async () => {
+        await connectGoogle();
+        setState(dirty.current ? 'saving' : 'saved');
+        if (dirty.current) await flush({});
+        else void checkRemote();
+      },
+      /** Conflito: grava a versão desta tela por cima da do outro aparelho. */
+      keepMine: async () => {
+        dirty.current = true;
+        await flush({ force: true });
+      },
+      /** Conflito: guarda a versão desta tela nos backups e carrega a do outro aparelho. */
+      useTheirs: async () => {
+        busy.current = true;
+        try {
+          await saveConflictCopy(latest.current);
+          await reloadFromStorage();
+        } catch (e) {
+          if (e instanceof AuthNeeded) setState('auth');
+          else throw e;
+        } finally {
+          busy.current = false;
+        }
+      },
+    }),
+    [flush, checkRemote, reloadFromStorage],
+  );
 
   const actions = useMemo(
     () => ({
@@ -145,7 +239,7 @@ function useStoreValue(initial: Library) {
     [update],
   );
 
-  return { lib, saveState, ...actions };
+  return { lib, saveState, syncNote, ...sync, ...actions };
 }
 
 type Store = ReturnType<typeof useStoreValue>;
