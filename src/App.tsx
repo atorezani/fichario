@@ -352,7 +352,7 @@ function SaveIndicator() {
   if (saveState === 'auth')
     return (
       <span className="save-state alert">
-        <AlertTriangle size={14} /> A conexão com o Drive expirou. Suas mudanças estão guardadas nesta tela.
+        <AlertTriangle size={14} /> A conexão com o Drive expirou. Suas mudanças estão guardadas neste aparelho.
         <button className="btn sm primary" disabled={busy} onClick={run(reconnect)}>
           <RefreshCw size={13} /> Reconectar
         </button>

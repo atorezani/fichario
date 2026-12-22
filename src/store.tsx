@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Article, Connection, Group, Library, Question } from './lib/types';
-import { saveLibrary, deletePdf, loadLibrary, remoteChanged, saveConflictCopy, storageMode, syncPendingPdfs, ConflictError } from './lib/storage';
+import { saveLibrary, deletePdf, loadLibrary, remoteChanged, saveConflictCopy, saveLocalCopy, storageMode, syncPendingPdfs, ConflictError } from './lib/storage';
 import { AuthNeeded, connectGoogle } from './lib/drive';
 import { nowIso, today, uid } from './lib/util';
 import { newQuestionSchedule } from './lib/srs';
@@ -44,6 +44,8 @@ function useStoreValue(initial: Library, pendingAtStart = false) {
   const latest = useRef(lib);
   const dirty = useRef(false);
   const busy = useRef(false);
+  const edits = useRef(0); // conta edições, para não descartar nada que foi feito durante uma sincronização
+  const localTimer = useRef<number | undefined>(undefined);
   const stateRef = useRef<SaveState>('saved');
   const setState = (s: SaveState) => {
     stateRef.current = s;
@@ -51,7 +53,13 @@ function useStoreValue(initial: Library, pendingAtStart = false) {
   };
 
   const flush = useCallback(async (opts: { force?: boolean } = {}) => {
-    if (!dirty.current || busy.current) return;
+    if (!dirty.current) return;
+    if (busy.current) {
+      // outra operação com o Drive em andamento: tenta de novo logo depois (a mudança não pode ficar parada)
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flushRef.current(), 700);
+      return;
+    }
     // conflito ou login expirado: espera a decisão da pessoa
     if (!opts.force && (stateRef.current === 'conflict' || stateRef.current === 'auth')) return;
     busy.current = true;
@@ -88,6 +96,10 @@ function useStoreValue(initial: Library, pendingAtStart = false) {
         return next;
       });
       dirty.current = true;
+      edits.current++;
+      // a cópia deste aparelho é gravada sempre, mesmo com a conexão do Google expirada ou em conflito
+      window.clearTimeout(localTimer.current);
+      localTimer.current = window.setTimeout(() => void saveLocalCopy(latest.current), 300);
       if (stateRef.current === 'conflict' || stateRef.current === 'auth') return;
       setState('saving');
       window.clearTimeout(timer.current);
@@ -98,7 +110,14 @@ function useStoreValue(initial: Library, pendingAtStart = false) {
 
   /** Troca a biblioteca inteira pela versão do Drive (gravada por outro aparelho). */
   const reloadFromStorage = useCallback(async () => {
+    const before = edits.current;
     const fresh = await loadLibrary();
+    if (edits.current !== before) {
+      // houve edição enquanto a versão do Drive chegava: não descarta, pergunta
+      await saveLocalCopy(latest.current);
+      setState('conflict');
+      return;
+    }
     latest.current = fresh;
     dirty.current = false;
     setLib(fresh);
@@ -127,7 +146,10 @@ function useStoreValue(initial: Library, pendingAtStart = false) {
 
   useEffect(() => {
     const onHide = () => {
-      if (dirty.current) void flush();
+      if (!dirty.current) return;
+      window.clearTimeout(localTimer.current);
+      void saveLocalCopy(latest.current);
+      void flush();
     };
     const onVisible = () => {
       if (document.visibilityState === 'hidden') onHide();

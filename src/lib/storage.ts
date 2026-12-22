@@ -188,6 +188,15 @@ async function cacheLib(json: string, pending: boolean) {
   }
 }
 
+/**
+ * Grava só a cópia deste aparelho, marcada como pendente (modo Drive). Funciona sempre:
+ * sem internet, com a conexão do Google expirada ou durante um conflito.
+ */
+export async function saveLocalCopy(lib: Library) {
+  if (mode !== 'drive') return;
+  await cacheLib(JSON.stringify(lib, null, 1), true);
+}
+
 /** Biblioteca guardada neste aparelho (modo Drive). Restaura também a versão conhecida do Drive. */
 export async function readCachedLibrary(): Promise<{ lib: Library; pending: boolean } | null> {
   try {
@@ -313,6 +322,26 @@ export async function saveLibrary(lib: Library, opts: { force?: boolean } = {}) 
       console.warn('Falha ao gravar backup', e);
     }
   }
+}
+
+/** Backups disponíveis (mais recentes primeiro). */
+export async function listBackups(): Promise<string[]> {
+  if (mode === 'drive') return [...(await (await dv()).entries(BACKUP_DIR, true)).keys()].filter((n) => n.endsWith('.json')).sort().reverse();
+  return (await listAny(BACKUP_DIR)).filter((n) => n.endsWith('.json')).sort().reverse();
+}
+
+export async function readBackup(name: string): Promise<Library> {
+  let txt: string;
+  if (mode === 'drive') {
+    const d = await dv();
+    const f = await d.find(BACKUP_DIR, name);
+    if (!f) throw new Error('Backup não encontrado');
+    txt = await (await d.read(f)).text();
+  } else {
+    const fh = await (await localDir(BACKUP_DIR, false)).getFileHandle(name);
+    txt = await (await fh.getFile()).text();
+  }
+  return parseLibrary(txt).lib;
 }
 
 /** Guarda nos backups a versão desta tela antes de descartá-la (conflito entre aparelhos). */

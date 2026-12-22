@@ -2971,3 +2971,6 @@ body.resizing .pdf-scroll {
   box-shadow: 0 8px 30px rgba(14, 59, 74, 0.2); font-size: 14px; max-width: calc(100vw - 32px);
 }
 .update-banner svg { color: var(--accent); }
+.backup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.backup-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; font-size: 13.5px; }
+.backup-list li + li { border-top: 1px solid var(--border); }

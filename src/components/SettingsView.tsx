@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { WifiOff, MonitorDown, Trash2, Cloud, CloudUpload, Download, ExternalLink, FileText, FolderOpen, Import, Loader2, LogOut } from 'lucide-react';
+import { History, WifiOff, MonitorDown, Trash2, Cloud, CloudUpload, Download, ExternalLink, FileText, FolderOpen, Import, Loader2, LogOut } from 'lucide-react';
 import { Modal } from './ui';
 import { GROUP_COLORS, type Article, type Library } from '../lib/types';
 import { copyLocalToDrive, downloadText, driveFolderUrl, driveLibraryInfo, forgetLibrary, leaveDrive, libraryName, pickLibraryFolder, savePdf, storageMode } from '../lib/storage';
 import { connectGoogle } from '../lib/drive';
 import { canInstall, installApp, isInstalled } from '../lib/pwa';
-import { clearPdfCache, downloadPdfsOffline, offlineStats } from '../lib/storage';
+import { clearPdfCache, downloadPdfsOffline, listBackups, offlineStats, readBackup } from '../lib/storage';
+import { mergeFromBackup } from '../lib/merge';
 import { sortedProjects } from '../lib/groups';
 import { useEffect } from 'react';
 import { bibtex } from '../lib/citation';
@@ -32,6 +33,7 @@ export default function SettingsView() {
 
         <LibraryLocation />
         <OfflineCard />
+        <BackupsCard />
 
         <div className="card">
           <div className="card-head">
@@ -678,6 +680,97 @@ function OfflineCard() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** "fichario-2026-12-20.json" → "20/12/2026"; "fichario-conflito-2026-12-20-14-05.json" → "20/12/2026 14:05 (versão guardada num conflito)" */
+function backupLabel(name: string) {
+  const m = /(\d{4})-(\d\d)-(\d\d)(?:-(\d\d)-(\d\d))?/.exec(name);
+  const date = m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` ${m[4]}:${m[5]}` : ''}` : name;
+  if (name.includes('conflito')) return `${date} — versão guardada num conflito entre aparelhos`;
+  if (name.includes('antes-de')) return `${date} — antes de uma reorganização automática`;
+  return `${date} — cópia diária`;
+}
+
+function BackupsCard() {
+  const { lib, update } = useStore();
+  const [names, setNames] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const load = async () => {
+    setBusy('lista');
+    setMsg('');
+    try {
+      setNames(await listBackups());
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const recover = async (name: string) => {
+    setBusy(name);
+    setMsg('');
+    try {
+      const { lib: merged, summary: s, total } = mergeFromBackup(lib, await readBackup(name));
+      if (!total) {
+        setMsg('Este backup não tem nada que esteja faltando na biblioteca atual.');
+        return;
+      }
+      const parts = [
+        s.articles && `${s.articles} artigo(s) que não estão na biblioteca`,
+        s.newer && `${s.newer} artigo(s) com edições mais recentes que as atuais`,
+        s.projects && `${s.projects} projeto(s)`,
+        s.themes && `${s.themes} tema(s)`,
+        s.connections && `${s.connections} conexão(ões)`,
+        s.questions && `${s.questions} pergunta(s) de revisão`,
+      ].filter(Boolean);
+      if (
+        !confirm(
+          `Este backup tem:\n• ${parts.join('\n• ')}\n\nRecuperar? Nada da biblioteca atual é apagado. (Se algo da lista foi excluído de propósito depois do backup, ele volta e você pode excluí-lo de novo.)`,
+        )
+      )
+        return;
+      update(() => merged);
+      setMsg('Recuperado. Confira a biblioteca.');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>Recuperar de um backup</h2>
+      </div>
+      <p className="muted small">
+        O Fichário guarda uma cópia por dia (últimos 14 dias) e a versão descartada em cada conflito entre aparelhos. Recuperar traz de volta só o que falta na biblioteca atual
+        (artigos, projetos, temas, conexões, perguntas) — nada é apagado.
+      </p>
+      {!names ? (
+        <button className="btn ghost" onClick={load} disabled={!!busy}>
+          {busy ? <Loader2 size={15} className="spin" /> : <History size={15} />} Ver backups
+        </button>
+      ) : !names.length ? (
+        <p className="small">Nenhum backup encontrado.</p>
+      ) : (
+        <ul className="backup-list">
+          {names.map((n) => (
+            <li key={n}>
+              <span>{backupLabel(n)}</span>
+              <button className="btn sm ghost" disabled={!!busy} onClick={() => recover(n)}>
+                {busy === n ? <Loader2 size={13} className="spin" /> : null} Recuperar daqui
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {msg && <p className="small">{msg}</p>}
     </div>
   );
 }

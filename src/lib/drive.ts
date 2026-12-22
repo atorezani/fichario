@@ -307,7 +307,9 @@ export class DriveLibrary {
     const dirId = (await this.dir(dirName, true))!;
     const map = await this.entries(dirName);
     const existing = map.get(name);
-    const f = await upload(data, { name, parents: [dirId], mimeType }, existing?.id);
+    let f = await upload(data, { name, parents: [dirId], mimeType }, existing?.id);
+    // a versão (modifiedTime) é o que detecta mudanças de outro aparelho: nunca pode ficar a antiga
+    if (!f.modifiedTime) f = await this.meta(f.id);
     const full: DriveFile = { ...existing, ...f, name };
     map.set(name, full);
     return full;
