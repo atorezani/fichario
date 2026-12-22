@@ -8,6 +8,7 @@ import type { Article, NoteKind, Status } from '../lib/types';
 import { CATEGORIES, CHECKLIST_FIELDS, CONNECTION_TYPES, FICHAMENTO_FIELDS, FICHAMENTO_GROUPS, STAGE_ORDER, STATUS_LABEL, NOTE_KINDS } from '../lib/types';
 import { abnt, apa, bibtex, copyRich, fetchByDoi, inTextCite } from '../lib/citation';
 import { savePdf } from '../lib/storage';
+import MergeNotices from './MergeNotices';
 import { findAccessions, fichamentoCompletion, formatDate, formatDuration, nowIso, plain, progressOf, readTextPages, shortAuthors, suggestRelated, textPages } from '../lib/util';
 import { STAGE_INFO, confirmStage, criteriaFor, nextStage } from '../lib/stages';
 import { nextRevisit } from '../lib/srs';
@@ -89,7 +90,7 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
               className="icon-btn danger"
               aria-label="Excluir artigo"
               onClick={() => {
-                if (confirm(`Excluir “${plain(article.title)}”? O PDF, as marcações, anotações e perguntas também serão apagados.`)) {
+                if (confirm(`Mover “${plain(article.title)}” para a lixeira? Dá para restaurar em até 30 dias, com PDF, marcações, anotações e perguntas.`)) {
                   deleteArticle(id);
                   navigate('biblioteca');
                 }
@@ -109,6 +110,7 @@ export default function ArticleView({ id, tab }: { id: string; tab?: string }) {
         </nav>
       </div>
 
+      <MergeNotices article={article} />
       <div className="article-body">
         {active === 'fichamento' && <Fichamento article={article} setStatus={setStatus} questionCount={counts.perguntas} />}
         {active === 'pdf' && (article.pdfFile ? <PdfViewer article={article} /> : <AttachPdf article={article} />)}

@@ -226,6 +226,24 @@ export interface Group {
   parentId?: string;
 }
 
+/** Item excluído: fica na lixeira por 30 dias e pode ser restaurado. */
+export type TrashItem =
+  | { id: string; kind: 'article'; deletedAt: string; article: Article; connections: Connection[]; questions: Question[] }
+  | { id: string; kind: 'project' | 'theme'; deletedAt: string; group: Group; articleIds: string[]; themeIds?: string[] };
+
+export const TRASH_DAYS = 30;
+
+/** Campo editado nos dois aparelhos ao mesmo tempo: ficou a versão mais recente, a outra fica aqui para conferir. */
+export interface MergeNotice {
+  id: string;
+  at: string;
+  articleId: string;
+  /** caminho até o campo; elementos de listas são identificados pelo id (ex.: ['notes', '<id>', 'text']) */
+  path: string[];
+  kept: string;
+  other: string;
+}
+
 export interface Library {
   version: 1;
   settings: { userName: string };
@@ -235,6 +253,8 @@ export interface Library {
   connections: Connection[];
   questions: Question[];
   reviewLog: Record<string, number>;
+  trash?: TrashItem[];
+  mergeNotices?: MergeNotice[];
 }
 
 export const emptyLibrary = (): Library => ({
@@ -246,6 +266,8 @@ export const emptyLibrary = (): Library => ({
   connections: [],
   questions: [],
   reviewLog: {},
+  trash: [],
+  mergeNotices: [],
 });
 
 export const GROUP_COLORS = ['#1F8A7A', '#2563A6', '#4D8B3F', '#0E7490', '#6D5BA8', '#B4682A', '#B23A5B', '#5B6B73'];

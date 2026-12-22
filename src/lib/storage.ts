@@ -99,6 +99,7 @@ export async function openDrive() {
 /** Sai do Google Drive neste aparelho (os arquivos continuam no Drive). */
 export function leaveDrive() {
   void del(LIB_CACHE);
+  void del(BASE_KEY);
   disconnectGoogle();
   forgetDriveFolder();
   setMode('local');
@@ -209,6 +210,40 @@ export async function readCachedLibrary(): Promise<{ lib: Library; pending: bool
   }
 }
 
+/* ---- base comum: a última versão sincronizada, usada para juntar as mudanças de dois aparelhos ---- */
+const BASE_KEY = 'biblioteca-base';
+async function saveBase(json: string) {
+  try {
+    await set(BASE_KEY, json);
+  } catch {
+    /* sem base, a junção só não exclui nada */
+  }
+}
+export async function readBase(): Promise<Library | null> {
+  try {
+    const j = (await get(BASE_KEY)) as string | undefined;
+    return j ? parseLibrary(j).lib : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lê a versão atual do Drive sem adotá-la (para juntar com a deste aparelho). */
+export async function fetchRemote(): Promise<{ lib: Library; txt: string; version: string } | null> {
+  const d = await dv();
+  const f = (await d.entries(null, true)).get(DATA_FILE);
+  if (!f) return null;
+  const txt = await (await d.read(f)).text();
+  return { lib: parseLibrary(txt).lib, txt, version: f.modifiedTime };
+}
+
+/** Passa a usar a versão do Drive como está (nada a enviar daqui). */
+export async function adoptRemote(txt: string, version: string) {
+  knownVersion = version;
+  await cacheLib(txt, false);
+  await saveBase(txt);
+}
+
 async function readData(): Promise<string | null> {
   if (mode === 'drive') {
     const d = await dv();
@@ -217,6 +252,7 @@ async function readData(): Promise<string | null> {
     const txt = await (await d.read(f)).text();
     knownVersion = f.modifiedTime;
     await cacheLib(txt, false);
+    await saveBase(txt);
     return txt;
   }
   try {
@@ -291,7 +327,7 @@ export async function loadLibrary(): Promise<Library> {
 
 let lastBackupDay = '';
 
-export async function saveLibrary(lib: Library, opts: { force?: boolean } = {}) {
+export async function saveLibrary(lib: Library, opts: { force?: boolean; expectedVersion?: string } = {}) {
   if (mode !== 'drive' && !root) return;
   const json = JSON.stringify(lib, null, 1);
   if (mode === 'drive') {
@@ -299,13 +335,15 @@ export async function saveLibrary(lib: Library, opts: { force?: boolean } = {}) 
     await cacheLib(json, true);
     const d = await dv();
     const current = await d.find(null, DATA_FILE);
-    if (current && knownVersion && !opts.force) {
+    const expected = opts.expectedVersion ?? knownVersion;
+    if (current && expected && !opts.force) {
       const m = await d.meta(current.id);
-      if (m.modifiedTime !== knownVersion) throw new ConflictError();
+      if (m.modifiedTime !== expected) throw new ConflictError();
     }
     const f = await d.write(null, DATA_FILE, new Blob([json], { type: 'application/json' }), 'application/json');
     knownVersion = f.modifiedTime;
     await cacheLib(json, false);
+    await saveBase(json);
     void syncPendingPdfs();
   } else {
     await writeAny(null, DATA_FILE, json, 'application/json');

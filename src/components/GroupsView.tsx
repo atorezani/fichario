@@ -83,7 +83,7 @@ export default function GroupsView() {
                         <button
                           className="icon-btn sm danger"
                           aria-label="Excluir"
-                          onClick={() => confirm(`Excluir o tema “${g.name}”? Os artigos não serão apagados.`) && deleteGroup('themes', g.id)}
+                          onClick={() => confirm(`Mover o tema “${g.name}” para a lixeira? Os artigos não são apagados, e dá para restaurar o tema em até 30 dias.`) && deleteGroup('themes', g.id)}
                         >
                           <Trash2 size={14} />
                         </button>

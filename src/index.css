@@ -2974,3 +2974,26 @@ body.resizing .pdf-scroll {
 .backup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
 .backup-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; font-size: 13.5px; }
 .backup-list li + li { border-top: 1px solid var(--border); }
+
+/* ---------- lixeira ---------- */
+.sidebar-foot button .badge { margin-left: auto; }
+.muted-badge { background: rgba(255, 255, 255, 0.18) !important; color: var(--sidebar-text) !important; }
+.trash-list { padding: 4px 0; }
+.trash-row { display: flex; align-items: center; gap: 12px; padding: 12px 18px; }
+.trash-row + .trash-row { border-top: 1px solid var(--border); }
+.trash-row > svg { color: var(--muted); flex: none; }
+.trash-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.trash-info b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-state { padding: 28px; text-align: center; color: var(--muted); }
+.btn.danger { color: var(--danger); }
+
+/* ---------- campo editado nos dois aparelhos ---------- */
+.merge-notices { display: flex; flex-direction: column; gap: 8px; padding: 12px 32px 0; }
+.merge-notice { background: var(--blue-soft); border: 1px solid #c4d7ec; border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.merge-notice-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.merge-notice-head svg { color: var(--blue); flex: none; }
+.merge-notice-head span { flex: 1; min-width: 200px; }
+.merge-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.merge-compare > div { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.merge-compare p { margin: 4px 0 0; white-space: pre-wrap; font-size: 13.5px; }
+@media (max-width: 700px) { .merge-compare { grid-template-columns: 1fr; } .merge-notices { padding: 12px 16px 0; } }

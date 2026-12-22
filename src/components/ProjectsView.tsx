@@ -111,7 +111,7 @@ export default function ProjectsView() {
                     aria-label="Excluir projeto"
                     title="Excluir projeto"
                     onClick={() =>
-                      confirm(`Excluir o projeto “${g.name}”?${themes.length ? ' Os temas dele passam para “Temas gerais”.' : ''} Os artigos não serão apagados.`) &&
+                      confirm(`Mover o projeto “${g.name}” para a lixeira?${themes.length ? ' Os temas dele passam para “Temas gerais”.' : ''} Os artigos não são apagados, e dá para restaurar o projeto em até 30 dias.`) &&
                       deleteGroup('projects', g.id)
                     }
                   >

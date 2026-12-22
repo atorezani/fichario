@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookMarked, CalendarCheck, FolderKanban, FolderOpen, Highlighter, LayoutDashboard, Library as LibIcon, Plus, Search, Settings, Tags, CloudOff, Check, Loader2, ChevronsLeft, ChevronsRight, Cloud, RefreshCw, AlertTriangle } from 'lucide-react';
+import { BookMarked, CalendarCheck, FolderKanban, FolderOpen, Highlighter, LayoutDashboard, Library as LibIcon, Plus, Search, Settings, Tags, CloudOff, Check, Loader2, ChevronsLeft, ChevronsRight, Cloud, RefreshCw, AlertTriangle, Trash2 } from 'lucide-react';
 import { StoreProvider, navigate, useRoute, useStore } from './store';
 import type { Library } from './lib/types';
 import { fsSupported, loadLibrary, pickLibraryFolder, requestPermission, restoreLibrary, libraryName, openDrive, storageMode, readCachedLibrary } from './lib/storage';
@@ -13,6 +13,7 @@ import AnnotationsView from './components/AnnotationsView';
 import ReviewView from './components/ReviewView';
 import SearchView from './components/SearchView';
 import SettingsView from './components/SettingsView';
+import TrashView from './components/TrashView';
 import { getPref, setPref } from './lib/prefs';
 import { updateNow } from './lib/pwa';
 import AddArticle from './components/AddArticle';
@@ -242,6 +243,9 @@ function Shell() {
     case 'config':
       body = <SettingsView />;
       break;
+    case 'lixeira':
+      body = <TrashView />;
+      break;
     default:
       body = <Dashboard onAdd={() => setAdding({})} />;
   }
@@ -290,6 +294,11 @@ function Shell() {
           ))}
         </nav>
         <div className="sidebar-foot">
+          <button className={route.view === 'lixeira' ? 'active' : ''} onClick={() => navigate('lixeira')} title="Lixeira">
+            <Trash2 size={18} />
+            <span>Lixeira</span>
+            {!!lib.trash?.length && <span className="badge muted-badge">{lib.trash.length}</span>}
+          </button>
           <button className={route.view === 'config' ? 'active' : ''} onClick={() => navigate('config')} title="Configurações">
             <Settings size={18} />
             <span>Configurações</span>
