@@ -5,7 +5,7 @@ import { GROUP_COLORS, type Article, type Library } from '../lib/types';
 import { copyLocalToDrive, downloadText, driveFolderUrl, driveLibraryInfo, forgetLibrary, leaveDrive, libraryName, pickLibraryFolder, savePdf, storageMode } from '../lib/storage';
 import { connectGoogle } from '../lib/drive';
 import { canInstall, installApp, isInstalled } from '../lib/pwa';
-import { clearPdfCache, downloadPdfsOffline, listBackups, offlineStats, readBackup } from '../lib/storage';
+import { clearPdfCache, downloadPdfsOffline, listBackups, offlineStats, parseLibrary, readBackup } from '../lib/storage';
 import { mergeFromBackup } from '../lib/merge';
 import { sortedProjects } from '../lib/groups';
 import { useEffect } from 'react';
@@ -711,11 +711,19 @@ function BackupsCard() {
     }
   };
 
-  const recover = async (name: string) => {
+  const recover = async (name: string, fromFile?: File) => {
     setBusy(name);
     setMsg('');
     try {
-      const { lib: merged, summary: s, total } = mergeFromBackup(lib, await readBackup(name));
+      let backup;
+      if (fromFile) {
+        try {
+          backup = parseLibrary(await fromFile.text()).lib;
+        } catch {
+          throw new Error('Este arquivo não parece ser uma biblioteca do Fichário (fichario.json).');
+        }
+      } else backup = await readBackup(name);
+      const { lib: merged, summary: s, total } = mergeFromBackup(lib, backup);
       if (!total) {
         setMsg('Este backup não tem nada que esteja faltando na biblioteca atual.');
         return;
@@ -770,6 +778,23 @@ function BackupsCard() {
           ))}
         </ul>
       )}
+      <label className="btn ghost sm" style={{ marginTop: 10 }}>
+        <input
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void recover('arquivo', f);
+          }}
+        />
+        <FileText size={14} /> Recuperar de um arquivo .json
+      </label>
+      <p className="muted small">
+        Para usar uma versão antiga do Google Drive: abra a pasta Fichário no Drive, clique com o botão direito em <code>fichario.json</code> → <b>Informações do arquivo → Gerenciar versões</b>, baixe a
+        versão desejada e escolha o arquivo aqui.
+      </p>
       {msg && <p className="small">{msg}</p>}
     </div>
   );
