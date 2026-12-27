@@ -190,3 +190,13 @@ export function inlineHtml(s: string) {
 }
 
 const plainEntities = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENT[m]);
+
+/** Todos os DOIs de um texto (lista, referências coladas, links doi.org…), sem repetir. */
+export function findDois(text: string): string[] {
+  const out = new Map<string, string>();
+  for (const m of text.replace(/doi\.org\/\s+/gi, 'doi.org/').matchAll(/10\.\d{4,9}\/[^\s"<>,;]+/gi)) {
+    const d = m[0].replace(/[.,;)\]]+$/, '');
+    if (!out.has(d.toLowerCase())) out.set(d.toLowerCase(), d);
+  }
+  return [...out.values()];
+}

@@ -7,8 +7,10 @@ import { fetchByDoi } from '../lib/citation';
 import { savePdf } from '../lib/storage';
 import { cleanDoi, plain } from '../lib/util';
 import { navigate, newArticle, useStore } from '../store';
+import { getPref, setPref } from '../lib/prefs';
+import AddMany from './AddMany';
 
-async function extractDoiFromPdf(file: File) {
+export async function extractDoiFromPdf(file: File) {
   try {
     const d = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
     let text = '';
@@ -24,6 +26,27 @@ async function extractDoiFromPdf(file: File) {
 }
 
 export default function AddArticle({ onClose, defaultProject }: { onClose: () => void; defaultProject?: string }) {
+  const [many, setMany] = useState(() => getPref('adicionar-modo', 'um') === 'varios');
+  const choose = (v: boolean) => {
+    setMany(v);
+    setPref('adicionar-modo', v ? 'varios' : 'um');
+  };
+  return (
+    <Modal title={many ? 'Adicionar vários artigos' : 'Adicionar artigo'} onClose={onClose} wide>
+      <div className="seg add-mode" role="tablist">
+        <button role="tab" aria-selected={!many} className={!many ? 'on' : ''} onClick={() => choose(false)}>
+          Um artigo
+        </button>
+        <button role="tab" aria-selected={many} className={many ? 'on' : ''} onClick={() => choose(true)}>
+          Vários de uma vez
+        </button>
+      </div>
+      {many ? <AddMany onClose={onClose} defaultProject={defaultProject} /> : <AddOne onClose={onClose} defaultProject={defaultProject} />}
+    </Modal>
+  );
+}
+
+function AddOne({ onClose, defaultProject }: { onClose: () => void; defaultProject?: string }) {
   const { lib, addArticle } = useStore();
   const [doiInput, setDoiInput] = useState('');
   const [draft, setDraft] = useState<MetaDraft>(emptyDraft());
@@ -87,7 +110,7 @@ export default function AddArticle({ onClose, defaultProject }: { onClose: () =>
   };
 
   return (
-    <Modal title="Adicionar artigo" onClose={onClose} wide>
+    <>
       <div className="add-grid">
         <div>
           <label className="field-label">DOI</label>
@@ -162,6 +185,6 @@ export default function AddArticle({ onClose, defaultProject }: { onClose: () =>
           Salvar artigo
         </button>
       </div>
-    </Modal>
+    </>
   );
 }
